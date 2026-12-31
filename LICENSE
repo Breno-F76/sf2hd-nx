@@ -1,0 +1,26 @@
+License & Attribution Notice
+============================
+
+1. FinalBurn Neo (FBNeo) Core
+   Portions of this project under `third_party/fightcade-fbneo/` are derived from
+   FinalBurn Neo (Fightcade fork), which is distributed under the FinalBurn Neo
+   non-commercial license. You may not sell, lease, or use this software or derived
+   binaries for commercial purposes.
+
+2. SF2HD Core & Shaders
+   The SF2HD HD presentation core (`third_party/fightcade-fbneo/src/sf2hd/`) is
+   authored by Alex Cruz, with Training Mode by Ulgrot, and redistributed with
+   full source attribution under the same non-commercial terms.
+
+3. Nintendo Switch Platform Layer (`src/switch/`, `scripts/`, `build_switch.py`)
+   Copyright (c) 2026 Breno.
+   Provided for non-commercial homebrew use on Nintendo Switch.
+
+4. Third-Party Libraries
+   - Dear ImGui (`third_party/imgui/`): MIT License
+   - dr_mp3 (`third_party/dr_mp3/`): Public Domain / MIT-0
+   - miniz (`third_party/miniz/`): MIT License
+   - Lua 5.1 (`third_party/fightcade-fbneo/src/dep/libs/lua/`): MIT License
+
+Street Fighter II' Champion Edition is a trademark of Capcom Co., Ltd.
+No Capcom ROMs or copyrighted assets are included in this repository.
