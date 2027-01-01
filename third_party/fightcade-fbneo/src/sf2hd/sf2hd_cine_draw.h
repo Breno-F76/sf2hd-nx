@@ -43,7 +43,7 @@ static int SfCineLoad(const int* ch, const int* alt, bool now)
 		if (!key || s.key == key) { ask |= s.state == 1; continue; }
 		SfCineDrop(s); s.key = key; s.mask[0] = 0; static const char* f[4] = { "choque.jpg", "rayos.jpg", "textos.png", "vs.png" };
 		if (i < CI_BUSTO1) sprintf(s.file, "sf2hd/versus/%s", f[i]);
-		else if (i == CI_CANAL) { static const char* len[SF_LENGUAS] = { "es", "en", "pt", "fr", "it", "de", "ja" }; sprintf(s.file, "sf2hd/versus/canal-%s.png", len[SfIdioma()]); }
+		else if (i == CI_CANAL) { static const char* len[SF_LENGUAS] = { "es", "en", "pt", "fr", "it", "de", "ja", "zh-tw", "ko" }; sprintf(s.file, "sf2hd/versus/canal-%s.png", len[SfIdioma()]); }
 		else { const char* n = i < CI_OJOS1 ? "busto" : "ojos"; sprintf(s.file, "sf2hd/versus/%s-%02d-%c.jpg", n, ch[p], alt[p] ? 'a' : 'n'); sprintf(s.mask, "sf2hd/versus/%s-%02d-m.png", n, ch[p]); }
 		s.state = 1; ask = true; sfCi.idle = false; }
 	if (ask && !busy) sfCi.th = (HANDLE)_beginthreadex(NULL, 0, SfCineThread, NULL, 0, NULL);
@@ -158,9 +158,11 @@ static bool SfCineBegin(bool wide)
 	return true;
 }
 #include "sf2hd_training_draw.h"		// tarjeta del modo entrenamiento
+#include "sf2hd_final_draw.h"		// v30: derrota y Continue
 static void SfCineDraw()
 {
 	if (SfTrainingDraw()) return;
+	SfFinalDraw();
 	const Sf2hdCine* g = Sf2hdCineGet(); 
 	if (!g || (!g->scene && g->warm[0] < 0 && g->warm[1] < 0)) { if (!sfCi.idle && !SfCineBusy()) SfCineClear(); sfCi.wait = 0; return; }
 	if (!g->scene) { SfCineLoad(g->warm, g->alt, false); sfCi.wait = 0; return; }

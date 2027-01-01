@@ -35,11 +35,15 @@ struct gpu_cmd {
 	int x, y, w, h; std::uint32_t data, rgb;   // CMD_NATIVE (px nativos) y CMD_SHADE (px HD)
 	// FASE 5, luz encendida: lo que la orden escribe en aux (material, normal y profundidad) y si guarda en behind lo que tapa
 	bool aux, keep, soft, div, s3; std::uint8_t mat; // soft: orden con pixeles semitransparentes que se mezcla en el sombreador, exacto: el escenario en un cuadro con behind y todo en un lienzo transparente que lee la luz; div: columna del mapa = floor(tx * nw / tw) en vez del paso 16.16; s3: azul del mapa < 64 = material MAT_S3
+	bool rest;                                 // v31: con el tinte del segundo round (stage3d->config->rest)
 	store_ref map; int tw, th;                 // mapa de relieve (id 0 = plano) y tamano del dibujo, que es la referencia de sus coordenadas
 };
+struct stage3d_frame;
 struct gpu_list {
 	const gpu_cmd *cmds; const cmd_rect *rects; const std::uint32_t *pixels; const std::uint8_t *alpha; const std::uint8_t *levels;
 	cmd_pass pass[2]; int passes;
+	const agua_cmd *aguas; int naguas; bool silueta;      // v31 modo 2D
+	const stage3d_frame *stage3d;              // v31: escenario en 3D debajo de todo en el lienzo del mundo (nullptr = no hay)
 	bool behind;                               // FASE 5: hay que guardar el escenario que se tapa (reflejo planar)
 };
 // Mapa de capas de un lienzo (pruebas), un valor por pixel HD.

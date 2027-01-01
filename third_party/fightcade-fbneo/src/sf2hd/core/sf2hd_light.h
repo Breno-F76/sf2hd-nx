@@ -14,12 +14,13 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "sf2hd_agua.h"      // v31 modo 2D
 #include "sf2hd_fx.h"      // v24v: particulas de impacto sin estado
 
 namespace sf2hd {
 
 enum : std::uint8_t { MAT_NONE = 0, MAT_UNLIT = 1, MAT_FIGHTER0 = 2, MAT_FIGHTER1 = 3, MAT_PROP = 4, MAT_FX = 5,
-	MAT_S1 = 6, MAT_S3 = 7, MAT_BFX = 8, MAT_HUD = 9 };      // v24y: MAT_HUD = OBJ del HUD (hud_obj) en paquetes con "rayos"      // v24f (Bison): estatuas, campana/columnas, efectos de Bison con emision parcial
+	MAT_S1 = 6, MAT_S3 = 7, MAT_BFX = 8, MAT_HUD = 9, MAT_QUEDA = 10 };      // v31: MAT_QUEDA = OBJ de escena que se quedan sobre el escenario en 3D (sin luz de poderes; con reflejo en el agua)      // v24y: MAT_HUD = OBJ del HUD (hud_obj) en paquetes con "rayos"      // v24f (Bison): estatuas, campana/columnas, efectos de Bison con emision parcial
 
 // Mapa de normales + profundidad de una textura del paquete (cualquier resolucion; se muestrea proporcional a la textura).
 // Pixel ARGB: R = nx, G = ny (OpenGL, +Y arriba, 128 = 0), B = nz (sin usar), A = profundidad 0..255.
@@ -91,6 +92,7 @@ struct light_config {
 		bool relieve = false;
 		float estelas = 0.0f; int elec = 0; int rayos_alt = 0; };      // v25h: fuerza de las estelas de movimiento (ini estelas, 100 = 1) y halo de la electricidad (ini blanka_electricidad)
 	particulas_cfg particulas;
+	std::vector<agua_def> aguas;      // v31 modo 2D: agua animada de los fondos dibujados
 };
 
 // Normaliza una ruta de textura para buscarla en los indices (barras '/', minusculas, sin "./").

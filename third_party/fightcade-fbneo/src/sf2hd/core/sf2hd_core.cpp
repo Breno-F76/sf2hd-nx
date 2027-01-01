@@ -3,6 +3,7 @@
 // Derivado de la logica de native/mame/src/mame/capcom/sf2hd_multipart.inc (firmas, anclas,
 // paleta, fallback), sin tipos de emulador y sin estado de simulacion entre cuadros.
 #include "sf2hd_core.h"
+#include "sf2hd_salpica.h"      // v31
 #include "sf2hd_json.h"
 #include "sf2hd_guard.h"
 #include "sf2hd_cycle.h"
@@ -73,6 +74,7 @@ struct texture {
 	}
 	bool lit_sub = false;      // v24p: con la luz encendida se pinta su sustitucion: el original no hace falta (no se carga)
 	bool lit_have = false;     // v24p: y esa sustitucion ya esta en memoria (la escena se puede pintar sin el original)
+	bool s3 = false;           // v31: es del escenario 2D al que sustituye uno en 3D
 	bool loading = false;      // hito 12: un hilo de carga la esta decodificando ahora
 	std::uint16_t store_gen = 0;      // v25y FASE 3: generacion de sus pixeles en el almacen de la tarjeta (en un hueco de alineacion: no ocupa mas)
 	unsigned chars = 0;        // bit n = la usa alguna pose del personaje n
@@ -171,7 +173,7 @@ struct region {
 // y espejadas: el bit de volteo X del comando frente a reference_flip_x). per_command: cada comando es una instancia.
 struct prop_member { unsigned code = 0; int dx = 0, dy = 0; };
 struct prop {
-	std::string id, scene;
+	std::string id, scene; bool s3 = false;      // v31: el escenario en 3D lo sustituye
 	std::vector<std::array<int, 4>> ram_states; // v21: exact read-only screen guards
 	int row = 0, width = 0, height = 0;      // fila de paleta OBJ y lienzo en px nativos
 	int group_ox = 0, group_oy = 0; // v21: full-canvas offset of an exact FX group
@@ -538,6 +540,28 @@ bool tint_texture(const texture &src, const texture &alt, texture &out) {
 	return true;
 }
 
+// v31: SOMBRA DE LOS PIES SIN PARPADEO. Recuerda la ultima sombra pintada de cada jugador, medida desde su sombra nativa (asi no le afecta la camara), y la lleva
+// hacia la del cuadro: despacio si es la misma postura (la guardia), rapido si cambia de postura, casi al momento si se mueve. Solo presentacion. El mismo cuadro
+// compuesto dos veces (o la pausa) no avanza; si pasan mas de 8 cuadros sin sombra, se empieza de cero.
+struct foot_shade { bool on = false; int n = 0, wx = 0, x0 = 0, y0 = 0, w = 0, h = 0; float cy = 0; std::vector<float> b;
+	int step(int count) const { return on ? (count - n) & 255 : 999; }
+	void calm(std::vector<float> &buf, int &bx0, int &by0, int &bx1, int &by1, int ax, int count, int worldx, int hdw, int hdh) {
+		const int d = step(count), cx0 = bx0 - ax, cw = bx1 - bx0, ch = by1 - by0;
+		if (d > 8) { on = true; n = count; wx = worldx; x0 = cx0; y0 = by0; w = cw; h = ch; b = buf; return; }
+		const int ux0 = std::min(x0, cx0), uy0 = std::min(y0, by0), uw = std::max(x0 + w, cx0 + cw) - ux0, uh = std::max(y0 + h, by0 + ch) - uy0;
+		if (uw > 1600 || uh > 400) { on = false; return; }
+		std::vector<float> o(std::size_t(uw) * uh, 0.0f), q(std::size_t(uw) * uh, 0.0f); double lo = 0, hi = 0;
+		for (int y = 0; y < h; ++y) std::copy_n(&b[std::size_t(y) * w], w, &o[std::size_t(y + y0 - uy0) * uw + (x0 - ux0)]);
+		for (int y = 0; y < ch; ++y) std::copy_n(&buf[std::size_t(y) * cw], cw, &q[std::size_t(y + by0 - uy0) * uw + (cx0 - ux0)]);
+		for (std::size_t i = 0; i < o.size(); ++i) { lo += (std::min)(o[i], q[i]); hi += (std::max)(o[i], q[i]); }
+		const float a = d ? 1.0f - std::pow(1.0f - (worldx != wx ? 0.6f : hi > 0 && lo > 0.6 * hi ? 0.07f : 0.3f), float(d)) : 0.0f;
+		int l = uw, r = -1, t = uh, m = -1;
+		for (int y = 0; y < uh; ++y) for (int x = 0; x < uw; ++x) { float &v = o[std::size_t(y) * uw + x]; v += (q[std::size_t(y) * uw + x] - v) * a; if (v > 0.004f) { l = std::min(l, x); r = std::max(r, x); t = std::min(t, y); m = y; } }
+		n = count; wx = worldx; if (r < 0) { on = false; return; }
+		x0 = ux0 + l; y0 = uy0 + t; w = r - l + 1; h = m - t + 1; b.resize(std::size_t(w) * h); for (int y = 0; y < h; ++y) std::copy_n(&o[std::size_t(y + t) * uw + l], w, &b[std::size_t(y) * w]);
+		const int sx0 = std::max(0, x0 + ax), sx1 = std::min(hdw, x0 + ax + w), sy0 = std::max(0, y0), sy1 = std::min(hdh, y0 + h); if (sx1 <= sx0 || sy1 <= sy0) return;
+		bx0 = sx0; bx1 = sx1; by0 = sy0; by1 = sy1; buf.resize(std::size_t(sx1 - sx0) * (sy1 - sy0));
+		for (int y = sy0; y < sy1; ++y) std::copy_n(&b[std::size_t(y - y0) * w + (sx0 - x0 - ax)], sx1 - sx0, &buf[std::size_t(y - sy0) * (sx1 - sx0)]); } };
 struct compositor::impl {
 	struct deferred_pack { std::string path; unsigned chars = 0; int stage = -1; bool always = false, loaded = false; };
 	std::vector<deferred_pack> deferred;
@@ -684,7 +708,8 @@ struct compositor::impl {
 	void tag_screen(texture &t, const std::string &scene, const std::vector<std::array<int, 4>> &states, bool region);
 	void screens(const frame_source &src);
 	bool screen_on(const texture &t) const { return !screens_on || !t.scr || (t.scr & (SCR_SHOW | want_scr)) || t.asked || (t.post_char >= 0 && (((t.post_alt ? post_alt : post_def) >> t.post_char) & 1)); }
-	bool needed(const texture &t) const { if (t.lit_sub || t.superseded) return false; if (mode != RESIDENCY_ALL && t.always) return screen_on(t); return mode == RESIDENCY_ALL || (t.chars & (t.alt ? want_alt : want_def)) || (t.scene >= 0 && ((scene_stage[t.scene] >= 0 && (scene_stage[t.scene] == want_stage || scene_stage[t.scene] == want_stage2) && want_chars) || ((scene_requests >> t.scene) & 1))); }
+	bool both = false;      // v31: se cargan tambien los dibujos que tapa la malla o una sustitucion (paso de 3D a 2D)
+	bool needed(const texture &t) const { if ((t.lit_sub && !both) || t.superseded) return false; if (mode != RESIDENCY_ALL && t.always) return screen_on(t); return mode == RESIDENCY_ALL || (t.chars & (t.alt ? want_alt : want_def)) || (t.scene >= 0 && ((scene_stage[t.scene] >= 0 && (scene_stage[t.scene] == want_stage || scene_stage[t.scene] == want_stage2) && want_chars) || ((scene_requests >> t.scene) & 1))); }
 	void recount();
 	bool work_step(std::unique_lock<std::mutex> &lock);
 	void settle(std::unique_lock<std::mutex> &lock);
@@ -697,6 +722,7 @@ struct compositor::impl {
 	bool load_scene(const host_api &host, const json::value &doc, const std::string &directory);
 	bool load_props(const host_api &host, const json::value &doc, const std::string &directory);
 	void match_props(const frame_source &src, const std::vector<const region *> &active, const signed char *who, short *prop_of, std::vector<prop_instance> &out, bool any_scene_only = false) const;
+	foot_shade pisada[2];      // v31: sombra de los pies sin parpadeo
 	void match_shadows(const frame_source &src, const std::vector<const region *> &active, const signed char *who, short *prop_of, std::vector<prop_instance> &out, std::uint32_t *plane) const;
 	void match_credits(const frame_source &src, live actors[2]) const; // FINALES FASE2, sin tocar match de0029
 	void match_narrative(const frame_source &src, live actors[2]) const; // FINALES-HD 0045: prologos de combate, sin tocar match
@@ -730,13 +756,31 @@ void compositor::drop_override(const std::string &key) { m->ovr_cache.erase(key)
 // Vacio = luz apagada: los originales vuelven a cargarse (mientras tanto, esa escena sale como sin HD). Solo politica de cache.
 void compositor::set_light_substitutes(const std::set<std::string> &keys, const std::set<std::string> &have) {
 	std::unique_lock<std::mutex> lock(m->gate); bool ch = false;
-	for (auto &t : m->all) { if (t->scene < 0) continue; std::string k = (keys.empty() && have.empty()) ? std::string() : light_key(t->path);
+	for (auto &t : m->all) { if (t->scene < 0 || t->s3) continue; std::string k = (keys.empty() && have.empty()) ? std::string() : light_key(t->path);
 		bool s = !keys.empty() && keys.count(k) > 0, h = s && have.count(k) > 0;
 		if (h != t->lit_have) t->lit_have = h;
 		if (s != t->lit_sub) { t->lit_sub = s; ch = true; } }
 	if (!ch) return;
 	for (auto &t : m->all) t->failed = t->broken;
 	m->recount(); m->poke(); lock.unlock(); m->wake.notify_all(); }
+
+// v31: con un escenario en 3D su version 2D ni se carga ni ocupa memoria. Se apoya en lo mismo que las sustituciones de la luz (lit_sub / lit_have).
+bool compositor::set_stage3d_scene(const std::string &scene, const std::vector<std::string> &keep, int mode) {
+	std::unique_lock<std::mutex> lock(m->gate); int index = -1; for (std::size_t i = 0; i < m->scene_names.size(); ++i) if (m->scene_names[i] == scene) index = int(i);
+	std::string home; for (auto const &r : m->regions) if (r.scene == scene && r.layer == 2 && r.art && home.empty()) home = r.art->path.substr(0, r.art->path.find_last_of("/\\") + 1);
+	if (index < 0 || home.empty()) return false; std::set<const texture *> stay; auto here = [&](const texture &t) { return t.path.compare(0, home.size(), home) == 0; };      // solo su carpeta: los textos y el marcador de ese escenario viven en otras
+	for (auto &p : m->props) if (p.scene == scene && p.art) { bool k = !here(*p.art); for (auto const &q : keep) k = k || p.id.compare(0, q.size(), q) == 0; p.s3 = !k && mode > 0; if (k) stay.insert(p.art.get()); }
+	for (auto &t : m->all) if (t->scene == index && here(*t) && !stay.count(t.get())) { t->s3 = t->lit_sub = mode > 0; t->lit_have = mode > 1; t->failed = t->broken; }
+	m->recount(); m->poke(); lock.unlock(); m->wake.notify_all(); return true; }
+
+bool compositor::stage3d_covered(const std::string &scene, const std::vector<std::string> &keep, std::set<std::string> &out) const {
+	std::lock_guard<std::mutex> lock(m->gate); int index = -1; for (std::size_t i = 0; i < m->scene_names.size(); ++i) if (m->scene_names[i] == scene) index = int(i);
+	std::string home; for (auto const &r : m->regions) if (r.scene == scene && r.layer == 2 && r.art && home.empty()) home = r.art->path.substr(0, r.art->path.find_last_of("/\\") + 1);
+	if (index < 0 || home.empty()) return false; std::set<const texture *> stay;
+	for (auto const &p : m->props) if (p.scene == scene && p.art) for (auto const &q : keep) if (p.id.compare(0, q.size(), q) == 0) stay.insert(p.art.get());
+	for (auto const &t : m->all) if (t->scene == index && t->path.compare(0, home.size(), home) == 0 && !stay.count(t.get())) out.insert(light_key(t->path)); return true; }
+void compositor::keep_both(bool on) { std::unique_lock<std::mutex> lock(m->gate); if (m->both == on) return; m->both = on; m->recount(); m->poke(); lock.unlock(); m->wake.notify_all(); }
+int compositor::both_missing() const { std::lock_guard<std::mutex> lock(m->gate); int n = 0; for (auto const &t : m->all) if (t->scene >= 0 && t->lit_have && !t->ready && !t->failed && m->needed(*t)) ++n; return n; }
 
 int compositor::impl::scene_index(const std::string &name, int stage) {
 	for (std::size_t i = 0; i < scene_names.size(); ++i) if (scene_names[i] == name) { if (stage >= 0) scene_stage[i] = stage; return int(i); }
@@ -752,7 +796,7 @@ void compositor::impl::recount() {
 	pak_pending.assign(paks.size(), 0);      // v23c: lo pendiente de cada pak (incluido lo que se decodifica ahora)
 	for (auto const &t : all) { if (t->ready || t->failed || !needed(*t)) continue;      // hito 15: solo lo que hace falta
 		for (int c = 0; c < 16; ++c) if (((t->chars >> c) & 1) && (!t->alt || ((use_alt >> c) & 1))) ++char_pending[c];      // v25d
-		if (t->scene >= 0) ++scene_pending[t->scene];
+		if (t->scene >= 0 && !(both && t->lit_have)) ++scene_pending[t->scene];
 		int pk = pak_for(*t); if (pk >= 0) ++pak_pending[pk]; }
 }
 
@@ -1932,7 +1976,8 @@ void compositor::impl::match_props(const frame_source &src, const std::vector<co
 			for (auto s : active_scenes) if (*s == p.scene) { found_s = true; break; }
 			if (!found_s) continue;
 		}
-		const bool absent = !(p.art->usable() || p.art->lit_have);
+		// v25v FASE 1: pantalla a peticion que no esta: se reconoce igual y, si su objeto esta en el cuadro, se pide (una red de seguridad)
+		const bool absent = !(p.art->usable() || (p.art->lit_have && (!p.art->s3 || src.stage3d)));
 		if (absent && !(p.art->scr && !p.art->failed && !p.art->asked && screens_on)) continue;      // v24p
 		bool on = true;
 		if (!p.ram_states.empty()) { bool state_ok = false;
@@ -2435,7 +2480,10 @@ static __declspec(noinline) bool shadow_blob(std::vector<int> &fbot, const std::
 	for (int pass = 0; pass < 2; ++pass) for (std::size_t q = 0; q < runs.size(); ++q) { std::size_t k = pass ? runs.size() - 1 - q : q; if (runs[k].w >= 0 || runs[k].e < runs[k].c) continue;
 		if ((k && runs[k - 1].w > 0 && runs[k].c - runs[k - 1].e <= 2) || (k + 1 < runs.size() && runs[k + 1].w > 0 && runs[k + 1].c - runs[k].e <= 2)) runs[k].w = -runs[k].w; }
 	for (auto &rn : runs) if (rn.w <= 0) { for (int c = rn.c; c <= rn.e; ++c) fbot[std::size_t(c)] = -1; rn.e = rn.c - 1; }
-	for (auto const &rn : runs) if (rn.e - rn.c >= 3) fts.push_back({ float(fbx + (rn.c + rn.e) * 0.5), float(rn.s + 4), float((rn.e - rn.c) * 0.5 + 14), rn.w });
+	// v31: un trocito estrecho pegado a un pie y mas alto que el (talon o empeine que segun el dibujo asoma o no) es del mismo pie: sin elipse ni banda propias, que saltaban
+	auto same_foot = [&](std::size_t k) { for (int d = -1; d <= 1; d += 2) { std::size_t j = k + std::size_t(d); if (j >= runs.size() || runs[j].e < runs[j].c || runs[j].s <= runs[k].s) continue;
+		const int gap = d < 0 ? runs[k].c - runs[j].e : runs[j].c - runs[k].e; if (gap <= 3 && (runs[k].e - runs[k].c) * 3 < runs[j].e - runs[j].c) return true; } return false; };
+	for (auto const &rn : runs) if (rn.e - rn.c >= 3 && !same_foot(std::size_t(&rn - runs.data()))) fts.push_back({ float(fbx + (rn.c + rn.e) * 0.5), float(rn.s + 4), float((rn.e - rn.c) * 0.5 + 14), rn.w });
 	const float ry = 11.0f; static float ew[15]; static bool ewt = false; if (!ewt) { for (int k = 1; k < 15; ++k) ew[k] = (k < 2 ? 0.5f : 1.0f) * std::exp(-(k - 2) / 4.5f); ewt = true; }
 	if (fts.empty()) return false;
 	bx0 = 1 << 20; bx1 = -(1 << 20); by0 = 1 << 20; by1 = -(1 << 20);
@@ -2630,11 +2678,12 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 		if (level < 0) level = 15;
 		// Carga por pelea: la firma casa pero el arte de la escena no esta (entero) en memoria -> se pide y,
 		// mientras llega, esa region se ve original.
-		if (ok && r.art->scene >= 0 && (!(r.art->ready || r.art->lit_have) || m->scene_pending[r.art->scene] > 0)) {
+		const bool in_card = r.art->lit_have && (!r.art->s3 || src.stage3d);      // v31
+		if (ok && r.art->scene >= 0 && (!(r.art->ready || in_card) || m->scene_pending[r.art->scene] > 0)) {
 			if (r.art->scr) { if (!r.art->ready && !r.art->failed && !r.art->asked) { r.art->asked = true; m->scr_ask = true; } }      // v25v FASE 1: se pide solo esa textura
-			else if (!r.art->failed && !((m->scene_requests >> r.art->scene) & 1)) { m->scene_requests |= 1u << r.art->scene; m->poke(); m->wake.notify_all(); }
+			else if (!r.art->failed && !r.art->s3 && !((m->scene_requests >> r.art->scene) & 1)) { m->scene_requests |= 1u << r.art->scene; m->poke(); m->wake.notify_all(); }
 			ok = false; }
-		if (ok && !(r.art->ready || r.art->lit_have)) ok = false;
+		if (ok && !(r.art->ready || in_card)) ok = false;
 		if (ok && (ox || oy)) { moved.push_back(r); auto &q = moved.back(); q.world.x0 += ox; q.world.x1 += ox; q.world.y0 += oy; q.world.y1 += oy; q.cx0 += ox; q.cy0 += oy; }      // v27
 		if (ok) { active.push_back(ox || oy ? &moved.back() : &r); active_level.push_back(level); }
 	}
@@ -2694,7 +2743,7 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 				int level = -1;
 				for (std::size_t q = 0; ok && q < r.palettes.size(); ++q) { int page = r.palettes[q].row / 32;
 					ok = ((src.palette_valid_pages >> page) & 1) && palette_at_level(src.palette_raw + r.palettes[q].row * 16, r.palettes[q].pens, level); }
-				if (!ok || !(r.art->ready || r.art->lit_have) || (r.art->scene >= 0 && m->scene_pending[std::size_t(r.art->scene)] > 0)) continue;
+				if (!ok || !(r.art->ready || (r.art->lit_have && (!r.art->s3 || src.stage3d))) || (r.art->scene >= 0 && m->scene_pending[std::size_t(r.art->scene)] > 0)) continue;
 				std::int64_t mine = std::int64_t(hits) * best_cells, theirs = std::int64_t(best_hits) * cells;
 				if (best < 0 || mine > theirs || (mine == theirs && hits > best_hits)) { best = index; best_hits = hits; best_cells = cells; best_level = level < 0 ? 15 : level; }
 			}
@@ -2795,13 +2844,13 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 		return r8(d1 <= d2 ? 0xff894fu : 0xff864fu); };
 	auto variant_of = [&](const prop_instance &inst) -> const light_config::fx_variant * {
 		const light_config *vc = lit ? lc : nullptr;      // v28b: el estallido ROJO vale tambien sin luz (creditos, luz apagada); la tabla es la misma en todos los paquetes
-		if (!lit && !m->lights.empty()) vc = m->lights.front().get();
+		if (!lit) vc = src.plano ? src.plano : m->lights.empty() ? nullptr : m->lights.front().get();      // v31 modo 2D: con su propia tabla
 		if (!vc || vc->variants.empty() || !inst.p || !inst.p->art) return nullptr;
 		auto it = vc->variants.find(light_key(inst.p->art->path)); if (it == vc->variants.end()) return nullptr;
 		const fx::nota *nt = src.ram8 ? fx::nota_en([&](std::uint32_t a) { return int(src.ram8(src.user, a)); }, src.proy_notas, inst.cx > 0 ? inst.cx / SCALE : double(inst.x0 + 16), inst.flip) : nullptr;      // v30h: en un choque el atacante no es el mas lejano
 		int who = nt ? nt->ch : attacker_of(inst);
 		for (auto const &v : it->second) {
-			if (!v.rojo) { if (lit && who == v.attacker) return &v; continue; }
+			if (!v.rojo) { if ((lit || src.plano) && who == v.attacker) return &v; continue; }
 			if (who < 0) continue; auto r8 = [&](std::uint32_t a) { return int(src.ram8(src.user, a)); };      // Hadouken rojo
 			if (fx::creditos_ryu(r8) || (nt ? nt->rojo : fx::impacto_rojo(r8, (inst.cx > 0 ? inst.cx / SCALE : double(inst.x0 + 16)), src.proy_azules, src.proy_viejas))) return &v; }
 		return nullptr; };
@@ -2815,6 +2864,7 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 	auto lit_normals = [&](const texture *t) -> const normal_map * { if (!lc || !t) return nullptr; auto it = lc->normals.find(light_key(t->path)); return it == lc->normals.end() ? nullptr : it->second.get(); };
 	// v24p2: escenarios del sombreador generico (gpu_layers 0) sin poderes en el cuadro: la GPU no usa las normales de las capas del
 	// escenario (solo las ilumina un poder), asi que su aux lleva solo el material (relleno rapido). Misma imagen; -6 ms en el mercado.
+	bool s3 = false;      // v31: este cuadro lleva el escenario en 3D (se decide tras describir el cuadro)
 	bool stage_flat = false;      // se decide tras describir el cuadro (luces de poderes)
 	out.skip_unlit = lit && lc && lc->fighters_only;      // v24i (ver frame_cmds)
 	// v24m: Niveles del fondo y del publico (luz encendida): se aplican al texel ANTES de mezclarlo, antes de los luchadores
@@ -2860,7 +2910,7 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 		if (bx0 >= bx1) return;
 		auto &c = open_cmd(CMD_NATIVE, scenery ? OWN_SCENE : OWN_PROP); c.scenery = scenery; c.mat = std::uint8_t(nmat); c.x = bx0; c.y = by0; c.w = bx1 - bx0; c.h = by1 - by0; c.data = std::uint32_t(out.pixels.size());
 		for (int y = by0; y < by1; ++y) { const std::uint32_t *row = &plane[std::size_t(y) * NATIVE_W]; out.pixels.insert(out.pixels.end(), row + bx0, row + bx1); } };
-	auto open_pass = [&](bool hud, bool material) -> cmd_pass & { auto &p = out.pass[out.passes++]; p.first = std::uint32_t(out.cmds.size()); p.hud = hud; p.aux = material; p.alpha = hud || lit || src.view_plane == 2 || mapa;
+	auto open_pass = [&](bool hud, bool material) -> cmd_pass & { auto &p = out.pass[out.passes++]; p.first = std::uint32_t(out.cmds.size()); p.hud = hud; p.aux = material; p.aux_clear = material && s3 ? (std::uint32_t(MAT_UNLIT) << 24) | (src.stage3d->over ? 0u : std::uint32_t(AUX_FLAT)) : 0u; p.alpha = hud || lit || src.view_plane == 2 || mapa || s3;
 		p.clear = p.alpha ? 0u : src.backdrop_argb | 0xff000000u; p.touch = (hud || src.view_plane == 2) && src.view_hud_rows; return p; };
 	// Planos nativos separados con EXACTAMENTE la misma clasificacion mundo/HUD.
 	// Solo se solicitan durante HD<->ORIGINAL mientras el zoom vuelve suavemente a 1.
@@ -2887,19 +2937,58 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 	// v24n: zona de sombra del piso. Region de la mascara (activa en este cuadro) y muestreo: media en +-half px nativos de x y
 	// +-1 px de la fila, en el marco de la textura de la region (scroll y rowscroll REALES de este cuadro).
 	const region *zona_r = nullptr;
-	if (lit && lc && lc->zona.on) for (auto r : active) if (r->id == lc->zona.region && r->scene == lc->scene) { zona_r = r; break; }
+	const stage3d_config *zona_3d = lit && lc && src.stage3d && src.stage3d->scene == lc->scene ? src.stage3d : nullptr; const bool zona_otra = zona_3d && zona_3d->zone_w > 0;      // v31: con el escenario en 3D sirve igual (su mascara no es del dibujo 2D, va aparte)
+	if (lit && lc && lc->zona.on && !(zona_3d && !zona_3d->zone)) for (auto r : active) if (r->id == lc->zona.region && r->scene == lc->scene) { zona_r = r; break; }
 	auto zona_sample = [&](double sx, int sy, int half) -> float {
 		if (!zona_r || sy < 0 || sy >= NATIVE_H) return 0.0f;
-		auto const &z = lc->zona; int period = src.layers[zona_r->layer].period; if (!period) return 0.0f;
+		auto const &mask = zona_otra ? zona_3d->zone_mask : lc->zona.mask; const int zw = zona_otra ? zona_3d->zone_w : lc->zona.w, zh = zona_otra ? zona_3d->zone_h : lc->zona.h; int period = src.layers[zona_r->layer].period; if (!period) return 0.0f;
 		int ty = (world_y(zona_r->layer, sy) - zona_r->cy0) & (period - 1);
 		if (zona_r->clamp_y) { if (ty >= period / 2) ty = 0; else if (ty >= zona_r->ch) ty = zona_r->ch - 1; }
 		int isx = int(std::floor(sx)); double u0 = (raw_x(zona_r->layer, isx, sy) - zona_r->cx0 + (sx - isx)) * SCALE;
 		int v = ty * SCALE + SCALE / 2; double sum = 0; int n = 0;
-		for (int dv = -SCALE; dv <= SCALE; dv += 2) { int vv = v + dv; if (vv < 0 || vv >= z.h) continue;
-			for (int du = -half * SCALE; du <= half * SCALE; du += 2) { int uu = int(u0) + du; uu = uu < 0 ? 0 : (uu >= z.w ? z.w - 1 : uu); sum += z.mask[std::size_t(vv) * z.w + uu]; ++n; } }
+		for (int dv = -SCALE; dv <= SCALE; dv += 2) { int vv = v + dv; if (vv < 0 || vv >= zh) continue;
+			for (int du = -half * SCALE; du <= half * SCALE; du += 2) { int uu = int(u0) + du; uu = uu < 0 ? 0 : (uu >= zw ? zw - 1 : uu); sum += mask[std::size_t(vv) * zw + uu]; ++n; } }
 		return n ? float(sum / n / 255.0) : 0.0f; };
 	// ---- v24 LUZ: descripcion del cuadro para la GPU (todo del cuadro actual) ----
 	const double tp_fx0 = prof_now();
+	// v31 modo 2D: rayos y particulas valen para un cuadro iluminado y para uno plano. lc = de donde sale su configuracion.
+		// v25l: rayos celestes del Blanka alterno (ini blanka_rayos_alt=1). El color en uso sale de la RAM del cuadro: FF8672/FF8972 con jugador humano (FF864C/FF894C)
+		auto rayos_celestes = [&](const light_config *lc, int a) { const std::uint32_t d = a ? 0x300u : 0u; return lc->particulas.rayos_alt == 1 && src.ram8 && src.ram8(src.user, 0xff864fu + d) == 2 && src.ram8(src.user, 0xff8672u + d) == 1 && (src.ram8(src.user, 0xff864cu + d) == 1 || (src.ram8(src.user, 0xff894fu - d) == 2 && src.ram8(src.user, 0xff8972u - d) == 0)); };      // v25p: la maquina solo lleva el alterno en el espejo (en las demas peleas su bandera puede quedar a 1 sin llevarlo)
+		auto chispas = [&](const light_config *lc, light_packet &pk, float &wsum, float &wx, float &best_boost) {
+		if (lc->particulas.on && src.ram8 && src.layers[2].period) {
+			auto r8 = [&](std::uint32_t a) { return int(src.ram8(src.user, a)); };
+			auto r16 = [&](std::uint32_t a) { return (r8(a) << 8) | r8(a + 1); };
+			int g0 = r16(0xff8000), g4 = r16(0xff8004), mode = r16(0xff8008), sub = r16(0xff800c);
+			bool fight = (g0 == 2 && g4 == 4 && ((mode == 8 && sub == 4) || (mode == 10 && sub == 0) || mode == 12 || mode == 14 || mode == 16)) || attract_fight_phase(r16) || challenger_freeze(r8);
+			if (fight) {
+				auto t0 = std::chrono::high_resolution_clock::now();
+				int period = src.layers[2].period, dy = ((784 - src.layers[2].scroll_y) % 1024 + 1024 + 512) % 1024 - 512;
+				double G = SCALE * (198.5 + dy); int row = std::min(NATIVE_H - 1, std::max(0, int(G / SCALE + 1.5)));
+				int camram = std::int16_t(r16(0xff8bc4)), rel = ((raw_x(2, 0, row) - camram) % period + period + period / 2) % period - period / 2;
+				double cam = camram + rel;
+				fx::params fp; fp.lag = src.guard_lag_frames > 0 ? src.guard_lag_frames : 3; fp.azules = src.proy_azules; fp.viejas = src.proy_viejas; fp.ap = src.proy_notas; auto const &pc = lc->particulas;
+				fp.hadouken = pc.hadouken; fp.sonic = pc.sonic; fp.tiger = pc.tiger; fp.yoga = pc.yoga; fp.blanka = pc.blanka; fp.psycho = pc.psycho; fp.estelas = pc.estelas; fp.elec = pc.elec;      // v25h
+				for (int a = 0; a < 2; ++a) fp.celeste[a] = rayos_celestes(lc, a);      // v25l
+				for (int a = 0; a < 2; ++a) {      // v25k: cuerpo electrico a la vista (textura emisiva de luchador) o su silueta negra (paleta plana: sin pose)
+					if (actors[a].ready && actors[a].art) { auto it = lc->fx.find(light_key(actors[a].art->path)); fp.elec_dib[a] = it != lc->fx.end() && it->second.actor; }
+					else fp.elec_dib[a] = true; }
+				for (auto const &inst : instances) if (inst.valid && inst.shadow && pk.fx_nsh < 2) { fp.shx[pk.fx_nsh] = inst.cx; pk.fx_shx[pk.fx_nsh++] = float(inst.cx); } fp.nsh = pk.fx_nsh;
+				fx::events(r8, G, cam, fp, pk.fx);
+				if (src.stage3d && src.stage3d->water && src.pies && !(src.stage3d->dry2 && r8(0xff8a41) - (r8(0xff8009) >= 0x0c && r8(0xff8009) <= 0x12 ? 1 : 0) == 1)) fx::gotas(*src.pies, r8(0xff82f9), fp.lag, *src.stage3d, cam, SCALE * double(src.stage3d->row + 5 + dy), pk.fx);      // v31: gotas al pisar un charco
+				pk.fx_gain = pc.ganancia; pk.fx_refl = pc.reflejo; pk.fx_dip = pc.bajada;
+				for (int q = 0; q < pk.fx.nlights && pk.nlights < 16 && pc.luz > 0; ++q) { auto const &fl = pk.fx.lights[q]; auto &l = pk.lights[pk.nlights++];      // luz tenue de cada evento
+					if (!pc.relieve) ++pk.fx_nl;
+					l.x = fl.x; l.y = fl.y; l.i = fl.i * pc.luz; l.rel = 0.0f; l.kind = 0; l.r = fl.r; l.g = fl.g; l.b = fl.b;
+					float mx = std::max(l.r, std::max(l.g, l.b)); if (mx > 0) { l.r /= mx; l.g /= mx; l.b /= mx; }
+					wsum += l.i; wx += l.x * l.i; best_boost = std::max(best_boost, 1.0f); }
+				pk.fx_G = float(G); pk.fx_cam = float(cam); pk.fx_row = row; pk.fx_camram = camram;      // diagnostico (SF2HD_FX_LOG)
+				pk.fx_px[0] = std::int16_t(r16(0xff83c4)); pk.fx_px[1] = std::int16_t(r16(0xff86c4));
+				pk.fx_us = int(std::chrono::duration<double, std::micro>(std::chrono::high_resolution_clock::now() - t0).count());
+			}
+		}
+		};
+	if (src.plano_out) { auto &pk = *src.plano_out; pk = light_packet(); if (!lit && src.plano && m->hd_stage && src.view_plane != 2 && src.view_plane != 3 && !src.view_native) { float a = 0, b = 0, c = 0; chispas(src.plano, pk, a, b, c); pk.nlights = 0; pk.valid = true;
+		for (int q = 0; q < pk.fx.nquads; ++q) if (pk.fx.quads[q].pl >= 10.5f) out.silueta = true; } }
 	if (lit) {
 		auto &pk = *src.lit_packet; pk.valid = true; pk.level = lit_level;
 		auto signed_wrap = [](int v, int period) { v &= period - 1; return v >= period / 2 ? v - period : v; };
@@ -2951,7 +3040,9 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 			h ^= std::uint32_t(x) * 73856093u; h ^= std::uint32_t(y) * 19349663u; h ^= std::uint32_t(j + 1) * 83492791u;
 			h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12; h *= 0x297a2d39u; h ^= h >> 15;
 			return 1.0f + amount * (float(h & 0xffff) / 65535.0f - 0.5f); };
-		auto add_fx = [&](const std::vector<prop_instance> &list, bool drawn, bool proj_only, int *proj) {
+		// v31: el juego da la X de los OBJ en 0..511 y nunca en negativo: lo que pasa del borde derecho (448..511) sale aqui en una copia
+		// envuelta 512 px a la izquierda. No se ve, pero su luz alumbraba el lado contrario: si esta la pieza buena se descarta; si no, se lleva a la derecha.
+		auto add_fx = [&](const std::vector<prop_instance> &list, const obj_entry *objs, int nobjs, bool drawn, bool proj_only, int *proj) {
 			int found = 0;
 			for (auto const &inst : list) {
 				if (!inst.valid || !inst.p || inst.shadow || !inst.p->art) continue;
@@ -2962,6 +3053,10 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 				auto const &tp = it->second; auto const &art = *inst.p->art; bool mirror = inst.flip != inst.p->ref_flip;
 				int ox = inst.x0 * SCALE + (mirror ? -inst.p->art_dx_hd : inst.p->art_dx_hd), oy = inst.y0 * SCALE + inst.p->art_dy_hd;
 				if (tp.kind == 1 && (ox + art.width <= 0 || ox >= HD_W)) continue;      // v24f: copia envuelta del torpedo fuera de pantalla
+				if (inst.first >= 0 && inst.first < nobjs && int(objs[inst.first].x & 511) >= 0x1c0) {
+					bool gemela = false; for (auto const &q : list) if (q.valid && q.p == inst.p && q.flip == inst.flip && q.y0 == inst.y0 && q.x0 == inst.x0 + 512) gemela = true;
+					if (gemela) continue;
+					ox += 512 * SCALE; }
 				++found;
 				if (drawn) { pk.fx_box[0] = std::min(pk.fx_box[0], ox); pk.fx_box[1] = std::min(pk.fx_box[1], oy); pk.fx_box[2] = std::max(pk.fx_box[2], ox + art.width); pk.fx_box[3] = std::max(pk.fx_box[3], oy + art.height); }
 				float lx0 = 1e9f, lx1 = -1e9f;
@@ -3001,7 +3096,7 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 		auto has_fx = [&](const obj_entry *list, int count) { for (int i = 0; i < count; ++i) if (m->fx_codes[list[i].code & 0xffff]) return true; return false; };
 		// v24l: si en el cuadro hay efectos pero ningun proyectil (chispa de golpe durante el parpadeo de un Hadouken), el
 		// proyectil se sigue buscando en las listas mas nuevas; sin ningun efecto, igual que antes (cualquier efecto).
-		int proj_drawn = 0; int drawn_fx = add_fx(instances, true, false, &proj_drawn);
+		int proj_drawn = 0; int drawn_fx = add_fx(instances, src.objs, src.obj_count, true, false, &proj_drawn);
 		if (!proj_drawn && src.newer_objs[0]) {
 			signed char none[256]; std::fill(none, none + 256, (signed char)-1); short newer_of[256]; bool got = false;
 			for (int k = 0; k < 2 && !got; ++k) { if (!src.newer_objs[k] || src.newer_obj_count[k] <= 0 || src.newer_obj_count[k] > 256) continue;
@@ -3009,10 +3104,8 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 				frame_source ahead = src; ahead.objs = src.newer_objs[k]; ahead.obj_count = src.newer_obj_count[k];
 				static thread_local std::vector<prop_instance> more; more.clear();
 				m->match_props(ahead, active, none, newer_of, more, true);
-				if (add_fx(more, false, drawn_fx > 0, nullptr)) { pk.fx_from_newer = true; got = true; } }
+				if (add_fx(more, ahead.objs, ahead.obj_count, false, drawn_fx > 0, nullptr)) { pk.fx_from_newer = true; got = true; } }
 		}
-		// v25l: rayos celestes del Blanka alterno (ini blanka_rayos_alt=1). El color en uso sale de la RAM del cuadro: FF8672/FF8972 con jugador humano (FF864C/FF894C)
-		auto rayos_celestes = [&](int a) { const std::uint32_t d = a ? 0x300u : 0u; return lc->particulas.rayos_alt == 1 && src.ram8 && src.ram8(src.user, 0xff864fu + d) == 2 && src.ram8(src.user, 0xff8672u + d) == 1 && (src.ram8(src.user, 0xff864cu + d) == 1 || (src.ram8(src.user, 0xff894fu - d) == 2 && src.ram8(src.user, 0xff8972u - d) == 0)); };      // v25p: la maquina solo lleva el alterno en el espejo (en las demas peleas su bandera puede quedar a 1 sin llevarlo)
 		// v24t: arte de LUCHADOR emisivo (cuerpo electrico de Blanka): la plantilla va con la textura del dibujo que se ve en este cuadro
 		for (int a = 0; a < 2; ++a) if (actors[a].ready && actors[a].art && actors[a].pose >= 0) {
 			auto it = lc->fx.find(light_key(actors[a].art->path)); if (it == lc->fx.end() || !it->second.actor) continue;
@@ -3021,7 +3114,7 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 			for (auto const &t : tp.lights) { if (pk.nlights >= 16) break;
 				auto &l = pk.lights[pk.nlights++];
 				l.x = float(b[0]) + (fl ? float(art.width) - t.x : t.x); l.y = float(b[1]) + t.y; l.i = lc->hado_i * t.rel * flick(tp.flicker, it->first, b[0], b[1], j);
-				l.rel = t.rel; l.kind = 0; l.owner = a; l.r = tp.glow[0]; l.g = tp.glow[1]; l.b = tp.glow[2]; if (rayos_celestes(a)) { l.r = 0.45f; l.g = 0.80f; l.b = 1.0f; } ++j; wsum += l.i; wx += l.x * l.i; }
+				l.rel = t.rel; l.kind = 0; l.owner = a; l.r = tp.glow[0]; l.g = tp.glow[1]; l.b = tp.glow[2]; if (rayos_celestes(lc, a)) { l.r = 0.45f; l.g = 0.80f; l.b = 1.0f; } ++j; wsum += l.i; wx += l.x * l.i; }
 			pk.emitter = a; best_boost = std::max(best_boost, 1.0f);
 		}
 		// v24t: dibujos NATIVOS emisivos (sin arte HD): caja de los OBJ del cuadro con esos codigos -> una luz en su centro
@@ -3030,7 +3123,7 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 			for (int i = 0; i < src.obj_count; ++i) { auto const &o = src.objs[i]; if (o.mapped < 0) continue;
 				if (ne.row >= 0 && int(o.attr & 31) != ne.row) continue;
 				if (ne.codes.empty() ? o.code >= 0x8000 : !std::binary_search(ne.codes.begin(), ne.codes.end(), std::uint16_t(o.code))) continue;
-				int x = int(o.x & 511), y = int(o.y & 511); if (x >= 0x1c0) x -= 0x200; if (y >= 0x100) y -= 0x200; x -= 64; y -= 16;
+				int x = int(o.x & 511), y = int(o.y & 511); if (y >= 0x100) y -= 0x200; x -= 64; y -= 16;      // v31: 448..511 = borde derecho
 				int bw = 16 * (((o.attr >> 8) & 15) + 1), bh = 16 * (((o.attr >> 12) & 15) + 1);
 				x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x + bw); y1 = std::max(y1, y + bh); ++n; }
 			if (n < ne.min_count || pk.nlights >= 16) continue;
@@ -3045,40 +3138,7 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 				float mx = std::max(cr, std::max(cg, cb)); if (best >= 0 && mx > 0) { l.r = cr / mx; l.g = cg / mx; l.b = cb / mx; } }
 			wsum += l.i; wx += l.x * l.i; best_boost = std::max(best_boost, 1.0f);
 		}
-		// v24v: PARTICULAS DE IMPACTO (sf2hd_fx.h). Funcion pura de la RAM del cuadro, de la linea del suelo y de la camara presentada:
-		// nada se guarda entre cuadros (rollback). Linea del suelo y camara salen de los registros REALES del Scroll2 de este cuadro:
-		// suelo = fila nativa 198,5 con el scroll vertical en 784 (medido en todos los escenarios: centro de las sombras de contacto) y
-		// camara = desplazamiento de la fila de los pies (la que el juego mueve 1:1 con los luchadores). Solo en pelea.
-		if (lc->particulas.on && src.ram8 && src.layers[2].period) {
-			auto r8 = [&](std::uint32_t a) { return int(src.ram8(src.user, a)); };
-			auto r16 = [&](std::uint32_t a) { return (r8(a) << 8) | r8(a + 1); };
-			int g0 = r16(0xff8000), g4 = r16(0xff8004), mode = r16(0xff8008), sub = r16(0xff800c);
-			bool fight = (g0 == 2 && g4 == 4 && ((mode == 8 && sub == 4) || (mode == 10 && sub == 0) || mode == 12 || mode == 14 || mode == 16)) || attract_fight_phase(r16) || challenger_freeze(r8);
-			if (fight) {
-				auto t0 = std::chrono::high_resolution_clock::now();
-				int period = src.layers[2].period, dy = ((784 - src.layers[2].scroll_y) % 1024 + 1024 + 512) % 1024 - 512;
-				double G = SCALE * (198.5 + dy); int row = std::min(NATIVE_H - 1, std::max(0, int(G / SCALE + 1.5)));
-				int camram = std::int16_t(r16(0xff8bc4)), rel = ((raw_x(2, 0, row) - camram) % period + period + period / 2) % period - period / 2;
-				double cam = camram + rel;
-				fx::params fp; fp.lag = src.guard_lag_frames > 0 ? src.guard_lag_frames : 3; fp.azules = src.proy_azules; fp.viejas = src.proy_viejas; fp.ap = src.proy_notas; auto const &pc = lc->particulas;
-				fp.hadouken = pc.hadouken; fp.sonic = pc.sonic; fp.tiger = pc.tiger; fp.yoga = pc.yoga; fp.blanka = pc.blanka; fp.psycho = pc.psycho; fp.estelas = pc.estelas; fp.elec = pc.elec;      // v25h
-				for (int a = 0; a < 2; ++a) fp.celeste[a] = rayos_celestes(a);      // v25l
-				for (int a = 0; a < 2; ++a) {      // v25k: cuerpo electrico a la vista (textura emisiva de luchador) o su silueta negra (paleta plana: sin pose)
-					if (actors[a].ready && actors[a].art) { auto it = lc->fx.find(light_key(actors[a].art->path)); fp.elec_dib[a] = it != lc->fx.end() && it->second.actor; }
-					else fp.elec_dib[a] = true; }
-				for (auto const &inst : instances) if (inst.valid && inst.shadow && pk.fx_nsh < 2) { fp.shx[pk.fx_nsh] = inst.cx; pk.fx_shx[pk.fx_nsh++] = float(inst.cx); } fp.nsh = pk.fx_nsh;
-				fx::events(r8, G, cam, fp, pk.fx);
-				pk.fx_gain = pc.ganancia; pk.fx_refl = pc.reflejo; pk.fx_dip = pc.bajada;
-				for (int q = 0; q < pk.fx.nlights && pk.nlights < 16 && pc.luz > 0; ++q) { auto const &fl = pk.fx.lights[q]; auto &l = pk.lights[pk.nlights++];      // luz tenue de cada evento
-					if (!pc.relieve) ++pk.fx_nl;
-					l.x = fl.x; l.y = fl.y; l.i = fl.i * pc.luz; l.rel = 0.0f; l.kind = 0; l.r = fl.r; l.g = fl.g; l.b = fl.b;
-					float mx = std::max(l.r, std::max(l.g, l.b)); if (mx > 0) { l.r /= mx; l.g /= mx; l.b /= mx; }
-					wsum += l.i; wx += l.x * l.i; best_boost = std::max(best_boost, 1.0f); }
-				pk.fx_G = float(G); pk.fx_cam = float(cam); pk.fx_row = row; pk.fx_camram = camram;      // diagnostico (SF2HD_FX_LOG)
-				pk.fx_px[0] = std::int16_t(r16(0xff83c4)); pk.fx_px[1] = std::int16_t(r16(0xff86c4));
-				pk.fx_us = int(std::chrono::duration<double, std::micro>(std::chrono::high_resolution_clock::now() - t0).count());
-			}
-		}
+		chispas(lc, pk, wsum, wx, best_boost);      // v24v
 		if (pk.nlights) { pk.boost = best_boost; pk.pool_x = wsum > 0 ? wx / wsum : 0; }
 		// v24f: bajada de exposicion del ataque = funcion del DIBUJO que se ve en este cuadro (cuerpo o torpedo), sin temporizador
 		if (!lc->dip.empty()) {
@@ -3093,6 +3153,46 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 		for (std::size_t k = 0; k < active.size(); ++k) if (!stage_region(*active[k])) { keep.push_back(active[k]); keep_level.push_back(active_level[k]); }
 		active.swap(keep); active_level.swap(keep_level);
 	}
+	// ---- v31 STAGE 3D: si en este cuadro se reconoce el escenario al que sustituye, sus capas y sus OBJ no se piden; se describe lo que la tarjeta pinta debajo ----
+	if (src.stage3d_out) *src.stage3d_out = stage3d_frame();
+	const stage3d_config *s3c = src.stage3d; std::uint32_t s3_rows = 0;
+	auto s3_drop = [&](const prop &p) { return p.s3 && p.scene == s3c->scene && !p.any_scene; };
+	if (s3c && src.stage3d_out && scene_context && m->hd_stage && src.view_plane != 2 && !src.view_native && src.layers[2].period) {
+		auto &f = *src.stage3d_out; int level = 15;
+		for (std::size_t k = 0; k < active.size() && !s3; ++k) if (active[k]->layer == 2 && active[k]->scene == s3c->scene) { s3 = true; level = active_level[k]; }
+		if (s3) { auto r16 = [&](std::uint32_t a) { return (int(src.ram8(src.user, a)) << 8) | src.ram8(src.user, a + 1); };
+			// Lluvia: el round va en 0xFF8A41 (0 = primero). El juego lo suma al empezar la pose de victoria, con el escenario aun a la vista: en esas fases (0xFF8008 de 0x0C a 0x12) cuenta el anterior.
+			{ const int phase = r16(0xff8008), round = src.ram8(src.user, 0xff8a41) - ((phase >= 0x0c && phase <= 0x12) || (r16(0xff8000) == 2 && r16(0xff8004) != 4) ? 1 : 0); f.second = s3c->second && round == 1; f.rain = s3c->rain_round == -2 || (s3c->rain_round >= 0 && round == s3c->rain_round); f.tick = src.ram8(src.user, 0xff82f9); }
+			// El agua que les cae encima: 78 gotas por luchador, repartidas alrededor de su eje, que en cada vuelta cambian de sitio. Todo sale del contador de cuadros y del dibujo de ESTE cuadro.
+			for (int a = 0; a < 2 && f.rain && lit; ++a) if (actors[a].ready && actors[a].art && actors[a].pose >= 0 && actors[a].art->mask()) { int const *b = result.actor_box_hd[a]; const std::uint32_t at = a ? 0xff86be : 0xff83be; const float v[7] = { 1, float(std::int16_t(r16(at + 6)) - std::int16_t(r16(0xff8bc4))) * SCALE, float(std::int16_t(r16(at + 10))) * -SCALE, float(b[0]), float(b[1]), float(b[2]), float(b[3]) }; std::copy(v, v + 7, f.body[a]);
+				auto solid = [&](int w, int x, int y) { auto const &art = *actors[w].art; int const *q = result.actor_box_hd[w]; auto const &ps = m->poses[actors[w].pose]; int cx = x - q[0], cy = y - q[1]; if (cx < 0 || cy < 0 || cx >= art.width || cy >= art.height) return false; if (ps.flip) cx = art.width - 1 - cx; if (ps.flip_v) cy = art.height - 1 - cy; return (art.mask()[std::size_t(cy) * art.width + cx] >> 24) >= 128; };
+				auto top = [&](int x) { for (int y = std::max(0, b[1]); y < b[3]; ++y) if (solid(a, x, y)) return y; return -1; }; auto azar = [](std::uint32_t x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return float(x & 0xffff) / 65536.0f; }; const int o = 1 - a; const bool other = actors[o].ready && actors[o].art && actors[o].pose >= 0 && actors[o].art->mask();
+				for (int k = 0; k < 78 && f.ndrops < 64; ++k) { const int n = 5 + k % 3, pos = f.tick * n + (k * 157 + a * 83) % 256; const std::uint32_t id = std::uint32_t(k * 977 + pos / 256 % n * 131 + a * 7919); const float r = azar(id * 31 + 7), age = float(pos % 256) / float(n) / (9.0f + 5.0f * r); if (age >= 1) continue;
+					const int x = int(f.body[a][1] + (azar(id) * 2 - 1) * 270), y = top(x); if (y < 0 || (other && solid(o, x, y - 6))) continue; const int l = top(x - 8), g = top(x + 8); f.drops[f.ndrops++] = { float(x), float(y), l < 0 || g < 0 ? 0.0f : std::max(-0.8f, std::min(0.8f, float(g - l) / 24)), age, r }; } }
+			f.on = true; f.lit = lit; f.config = s3c; f.time = src.stage3d_time; if (s3c->over || f.rain) out.skip_unlit = false; f.level = level; const int period = src.layers[2].period, row = std::min(NATIVE_H - 1, std::max(0, s3c->row)), camram = std::int16_t(r16(0xff8bc4));
+			f.dy = float(((784 - src.layers[2].scroll_y) % 1024 + 1024 + 512) % 1024 - 512); f.cam = float(camram + ((raw_x(2, 0, row + int(f.dy)) - camram) % period + period + period / 2) % period - period / 2);      // las mismas cuentas de las particulas de impacto
+			f.look = 0; if (s3c->look != 0) { float x = 0; int n = 0; for (std::uint32_t at : { 0xff83beu, 0xff86beu }) if (src.ram8(src.user, at)) { x += float(std::int16_t(r16(at + 6)) - camram - NATIVE_W / 2); ++n; } if (n) f.look = std::max(-s3c->look_max, std::min(s3c->look_max, s3c->look * stage3d_calm(f.tick, x / float(n), s3c->spots.calm))); }
+			for (std::size_t k = 0; k < s3c->counters.size() && k < 8; ++k) f.counter[k] = src.ram8(src.user, s3c->counters[k]);
+			auto middle = [&](const prop_instance &q) { return f.cam - NATIVE_W / 2 + q.x0 + 0.5f * q.p->width; }; auto shown = [&](const std::string &id, float x) { const std::size_t bar = id.find('/'); for (std::size_t k = 0; k < s3c->conds.size() && k < 64; ++k) { auto const &q = s3c->conds[k]; const auto rx = k < s3c->cond_x.size() ? s3c->cond_x[k] : std::pair<float, float>(1.0f, 0.0f);
+				if (rx.first <= rx.second && (x < rx.first || x >= rx.second)) continue;
+				const std::size_t set = q.find('{'); if (set != std::string::npos) {      // "id/{1,6,8}": el resto del id, exacto, es uno de la lista
+					if (id.size() <= set || id.compare(0, set, q, 0, set) != 0) continue; const std::size_t n = id.size() - set; for (std::size_t i = set + 1; i < q.size();) { std::size_t e = q.find_first_of(",}", i); if (e == std::string::npos) e = q.size(); if (e - i == n && q.compare(i, n, id, set, n) == 0) { f.conds |= std::uint64_t(1) << k; break; } i = e + 1; } continue; }
+				if (id.compare(0, q.size(), q) == 0 || (bar != std::string::npos && id.compare(bar + 1, q.size(), q) == 0)) f.conds |= std::uint64_t(1) << k; } };
+			for (auto r : active) if (r->scene == s3c->scene) shown(r->id, -1e9f);
+			for (std::size_t k = 0; k < s3c->slides.size() && k < 4; ++k) { auto const &at = s3c->slides[k]; for (auto r : active) if (r->scene == s3c->scene && src.layers[r->layer].period && r->id.compare(0, at.id.size(), at.id) == 0) { const int turn = src.layers[r->layer].period; auto around = [turn](int v) { return ((v % turn) + turn + turn / 2) % turn - turn / 2; };      // "pegado"
+				const int x = around(r->world.x0 - raw_x(r->layer, 0, at.y) - at.x), y = around(r->world.y0 - src.layers[r->layer].scroll_y - at.y); if (x > 96 || x < -96 || y > 96 || y < -96) continue;      // su pagina del mapa no es la que se esta viendo
+				f.slide[k][0] = float(x); f.slide[k][1] = float(y) - f.dy; f.slid |= 1 << k; } }
+			// Los que el juego guarda en su RAM (sus cajas) se ven aunque no los ensene: la malla los necesita antes que el 2D (sombra, perspectiva). Si los esta pintando, manda lo que pinta; sin ninguno en la RAM, como los demas.
+			auto listed = [&](const prop_instance &q) { bool r = false; for (auto const &e : s3c->objects) r = r || q.p->id.compare(0, e.id.size(), e.id) == 0; return r; }; auto here = [&](const prop_instance &q) { return q.valid && q.p && !q.shadow && q.p->scene == s3c->scene; }; bool some = false;
+			for (auto const &b : s3c->objects) for (int k = 0; k < b.count; ++k) { const std::uint32_t a = b.at + b.step * k; if (!src.ram8(src.user, a)) continue; const std::uint32_t draw = std::uint32_t(r16(a + 0x1a)) << 16 | std::uint32_t(r16(a + 0x1c)); if (std::find(b.draws.begin(), b.draws.end(), draw) == b.draws.end()) continue;
+				const float x = float(r16(a + 6) - NATIVE_W / 2); const std::string *id = &b.id; for (auto const &q : instances) if (here(q) && listed(q) && std::fabs(middle(q) - x) < 48) id = &q.p->id; shown(*id, x); some = true; }
+			for (auto const &q : instances) if (here(q) && !(some && listed(q))) shown(q.p->id, middle(q));
+			if (s3c->water && src.pies && !(s3c->dry2 && f.second)) fx::ondas(*src.pies, src.ram8(src.user, 0xff82f9u), src.guard_lag_frames > 0 ? src.guard_lag_frames : 3, *s3c, f);
+			if (lit) { auto const &pk = *src.lit_packet; for (int k = 0; k < pk.nlights && k < 16; ++k) { auto const &l = pk.lights[k]; stage3d_light o = { l.x, l.y, l.i, l.r, l.g, l.b }; f.lights[f.nlights++] = o; } }
+			if (s3c->spots.pages) for (std::size_t k = 0; k < s3c->conds.size() && k < 64; ++k) for (std::size_t n = 0; n < s3c->slides.size() && n < 4; ++n) if (!(f.slid >> n & 1) && s3c->conds[k].compare(0, s3c->slides[n].id.size(), s3c->slides[n].id) == 0) f.conds &= ~(std::uint64_t(1) << k);
+			if (f.conds & src.stage3d_off) f.conds = (f.conds & ~src.stage3d_off) | src.stage3d_put;      // v31: "auto"
+			stage3d_gather(s3c->spots, instances, here, src.ram8(src.user, 0xff82f9u), f.spots, [&](std::uint32_t a) { return src.ram8(src.user, a); }, camram, f.dy, [&](float x, float y, float i, float r, float g, float b, float reach) { if (lit && f.nlights < 16) { stage3d_light o = { x, y, i, r, g, b, reach }; f.lights[f.nlights++] = o; } });      // v31 bonus: "en"
+			for (auto const &p : m->props) if (!p.any_row && s3_drop(p)) s3_rows |= 1u << (p.row & 31); for (auto const &p : m->props) if (p.scene == s3c->scene && !p.any_row && !s3_drop(p)) s3_rows &= ~(1u << (p.row & 31)); s3_rows |= s3c->loose; } }
 	auto excluded = [](const region &r, int wx, int wy) { for (auto const &e : r.exclude) if (wx >= e.x0 && wx < e.x1 && wy >= e.y0 && wy < e.y1) return true; return false; };
 	// FINALES 0032: la mascara sigue el mundo/scroll de la region reconocida. Solo se retira el original
 	// con el arte listo y su firma/paleta/estado vigentes. Los actores reconocidos conservan sus OBJ.
@@ -3103,13 +3203,14 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 	};
 	auto screen_erase = [&](int layer) { for (auto r : active) if (r->erase_layers & (1u<<layer))
 		for (int y=0;y<NATIVE_H;++y) for (int x=0;x<NATIVE_W;++x) if (screen_covers(*r,x,y)) plane[std::size_t(y)*NATIVE_W+x]=0; };
-	bool screen_hidden[256] = {};
+	bool screen_hidden[256] = {}; if (src.obj_hide && !src.view_native) for (int i = 0; i < src.obj_count && i < 256; ++i) screen_hidden[i] = src.obj_hide[i] != 0;      // MARCADOR NUEVO
 	for (auto r : active) if (r->erase_obj_rows) for (int i=0;i<src.obj_count;++i) {
 		auto const &o=src.objs[i]; if (who[i]>=0 || prop_of[i]>=0 || !(r->erase_obj_rows & (1u<<(o.attr&31))) || (!r->obj_signatures.empty() && (!(r->obj_rows&(1u<<(o.attr&31))) || o.code<r->obj_lo || o.code>r->obj_hi))) continue;
 		int x=int(o.x&511), y=int(o.y&511); if(x>=0x1c0)x-=512; if(y>=0x100)y-=512; x-=64; y-=16;
 		int x0=std::max(0,x),y0=std::max(0,y),x1=std::min(int(NATIVE_W),x+16*(1+int((o.attr>>8)&15))),y1=std::min(int(NATIVE_H),y+16*(1+int((o.attr>>12)&15)));
 		if (x0<x1 && y0<y1 && screen_covers(*r,x0,y0) && screen_covers(*r,x1-1,y0) && screen_covers(*r,x0,y1-1) && screen_covers(*r,x1-1,y1-1)) screen_hidden[i]=true;
 	}
+	if (s3 && (s3c->spots.ids.empty() || s3c->spots.loose_off)) for (int i = 0; i < src.obj_count && i < 256; ++i) if (who[i] < 0 && prop_of[i] < 0 && ((s3_rows >> (src.objs[i].attr & 31)) & 1u) && !hud_obj(i)) screen_hidden[i] = true;      // v31: trozos sueltos del fondo 2D (ciclistas a medio salir)
 	for (int i = 0; i < src.obj_count && i < 256; ++i) if (who[i] < 0 && prop_of[i] < 0 && !screen_hidden[i] && keep_obj(i) && result.native_n < 128) result.native_idx[result.native_n++] = short(i);      // v24l
 	// Columna y fila del lienzo de la region para un pixel de pantalla, o false si cae fuera.
 	auto locate_row = [&](const region &r, int sy, int &ty) {
@@ -3127,6 +3228,16 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 	// Pide las regiones de una capa. stage 0: antes del plano (regiones "under"); 1: sobre el plano
 	// normal; 2: sobre el plano de prioridad (tiles por encima de los OBJ).
 	const bool prologue = prologue_winner([&src](std::uint32_t a) { return int(src.ram8(src.user, a)); }) >= 0;      // v27
+	// v31 modo 2D: el agua animada que va sobre la region recien pedida. El ancla lleva el scroll (y el de su fila) de este cuadro, igual que las luces fijas del modo 3D.
+	auto agua_de = [&](const region &r) {
+		auto centrado = [](int v, int period) { v &= period - 1; return v >= period / 2 ? v - period : v; };
+		for (std::size_t i = 0; i < src.plano->aguas.size(); ++i) { auto const &w = src.plano->aguas[i]; if (w.scene != r.scene || r.id.compare(0, w.region.size(), w.region) != 0) continue;
+			const region *a = nullptr; for (auto q : active) if (q->scene == r.scene && q->id.compare(0, w.ancla.size(), w.ancla) == 0) { a = q; break; }
+			if (!a || !src.ram8 || !src.layers[a->layer].period) continue;
+			const int dy = centrado(world_y(a->layer, 0) - a->cy0, src.layers[a->layer].period), row = std::max(0, std::min(NATIVE_H - 1, int(std::floor(w.v / 4.0f)) - dy)); agua_cmd g = {};
+			g.cmd = unsigned(out.cmds.size() - 1); g.cual = int(i); g.x = w.u - 4.0f * float(std::int16_t(raw_x(a->layer, 0, row) - a->cx0)); g.y = w.v - 4.0f * float(dy); g.cuadro = float(src.ram8(src.user, 0xff82f9));
+			if (const int p3 = src.layers[3].period) { g.s3x = float(centrado(raw_x(3, 0, 0) - src.plano->fence_x, p3)); g.s3y = float(centrado(world_y(3, 0) - src.plano->fence_y, p3)); }
+			out.aguas.push_back(g); } };
 	auto scene_layer = [&](int layer, int stage) { prof_scope ps_(2);
 		for (std::size_t slot = 0; slot < active.size(); ++slot) { auto r = active[slot];
 			if (r->layer != layer || (stage == 0) != r->under) continue;
@@ -3179,6 +3290,7 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 				flush(NATIVE_W);
 			}
 			close_cmd(r->cw * SCALE, 0);
+			if (src.plano && !src.plano->aguas.empty() && !out.cmds.empty() && out.cmds.back().stored == art_of) agua_de(*r);      // v31 modo 2D
 		}
 	};
 	// Las regiones con alfa propio retiran del plano nativo su rectangulo original (o la capa
@@ -3248,8 +3360,12 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 				y = ye; } }
 		close_cmd(art.width, art.height);
 	};
+	std::uint64_t crossed = 0;      // filas de paleta que ya tienen su sombra de "sombra_cruza" en este cuadro
 	auto draw_prop = [&](const prop_instance &inst) { prof_scope ps_(4);
 		if (map_prop(inst)) return;      // v27 globo
+		if (s3 && inst.p && !inst.shadow && (s3_drop(*inst.p) || (!s3c->spots.ids.empty() && inst.p->scene == s3c->scene && stage3d_taken(s3c->spots, inst.p->id)))) return;      // v31
+		const bool queda = s3 && src.stage3d_out->second && inst.p && !inst.shadow && inst.p->scene == s3c->scene && !inst.p->any_scene && !(inst.first >= 0 && inst.first < src.obj_count && inst.first < 256 && hud_obj(inst.first)); if (queda) for (auto const &id : s3c->gone) if (inst.p->id.compare(0, id.size(), id) == 0) return;      // v31 segundo round
+		bool tinta = queda; if (s3 && s3c->spots.dyed && !src.stage3d_out->second && inst.p && !inst.shadow && inst.p->scene == s3c->scene) for (auto const &id : s3c->spots.dye) tinta = tinta || stage3d_names(id, inst.p->id);      // v31 bonus: "tinta"
 		if (!inst.shadow && inst.p && lit_hidden_prop(*inst.p)) return;      // v24 LUZ: cupula y deriva van en el avion de la GPU
 		// v24 LUZ: material del objeto (efecto emisivo, objeto del escenario iluminado, o sin luz: HUD, sombras, textos)
 		unsigned pmat = MAT_UNLIT; const normal_map *pnm = nullptr;
@@ -3261,6 +3377,7 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 				for (auto const &rm : lc->region_mats) if (inst.p->id.compare(0, rm.first.size(), rm.first) == 0) pmat = unsigned(rm.second); }      // v24w: tambien los OBJ de escena (castillo y pajaros de Ryu sin luz): tambien los OBJ de escena (castillo y pajaros de Ryu sin luz)
 		}
 		if (aux && lc && lc->hud_mat && !inst.shadow && inst.p && inst.count > 0 && inst.first >= 0 && inst.first < src.obj_count && inst.first < 256 && hud_obj(inst.first)) pmat = MAT_HUD;      // v24y: HUD con material propio (rayos)
+		const bool resto = s3 && pmat == MAT_PROP; if (resto) { pmat = MAT_QUEDA; pnm = nullptr; }      // v31: los que se quedan sobre el 3D van sin la luz de los poderes (se quemaban)
 		if (inst.shadow) {      // hito 13: elipse suave (alfa decreciente hacia el borde), con el brillo del cuadro
 			dim_table dim(inst.level); std::uint32_t col = dim(0xff000000u | inst.shadow->rgb); double amax = inst.shadow->alpha / 100.0;
 			// v24k: el paquete de luz del escenario puede pedir sombras mas fuertes (piso de chapa naranja de la fundicion)
@@ -3293,6 +3410,7 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 					double ys = fby + sole + 1.0;                                   // linea de apoyo en pantalla (px HD)
 					contact_k = float(std::min(1.0, std::max(0.0, 1.0 - std::max(0.0, (inst.cy - 0.5 * sry) - ys) / 36.0)));
 					if (contact_k > 0 && ys - 0.35 * sry > cy) cy += contact_k * (ys - 0.35 * sry - cy);
+					{ auto &pi = m->pisada[fa]; const int d = pi.step(src.ram8(src.user, 0xff82f9)); if (d <= 8) { const double e = cy - pi.cy; cy = pi.cy + e * (d ? 1.0 - std::pow(std::fabs(e) < 7 ? 0.93 : 0.6, d) : 0.0); } pi.cy = float(cy); }      // v31: sin temblor
 					const int tol = 12 * SCALE, depth = 30 * SCALE; fw.assign(std::size_t(W0), 0.0f);
 					csole.assign(std::size_t(W0), -1); const int win = 10 * SCALE;
 					if (contact_k >= 0.75f && W0 > 0) {      // O(W) sliding-window max (100% identical to O(W*win) scan)
@@ -3331,10 +3449,13 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 				if (ymax >= 0) {
 					int bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
 					if (shadow_blob(fbot, fw, W, fbx, SCALE, int(HD_W), int(HD_H), cAlpha, gk, sbuf, bx0, by0, bx1, by1,
-						sole_art{ actors[fa].art->mask(), actors[fa].art->width, actors[fa].art->height, fby, m->poses[actors[fa].pose].flip, m->poses[actors[fa].pose].flip_v })) { int bw = bx1 - bx0;
+						sole_art{ actors[fa].art->mask(), actors[fa].art->width, actors[fa].art->height, fby, m->poses[actors[fa].pose].flip, m->poses[actors[fa].pose].flip_v })) {
+					const std::uint32_t wa = fa ? 0xff86c4u : 0xff83c4u; m->pisada[fa].calm(sbuf, bx0, by0, bx1, by1, int(std::lround(inst.cx)), src.ram8(src.user, 0xff82f9), src.ram8(src.user, wa) << 8 | src.ram8(src.user, wa + 1), int(HD_W), int(HD_H));      // v31
+					int bw = bx1 - bx0;
 					std::uint8_t *to = shade(bx0, by0, bw, by1 - by0);
 					const float scaleA = cAlpha * contact_k;
 					for (std::size_t q = 0; q < sbuf.size(); ++q) if (sbuf[q] > 0.0f) to[q] = std::uint8_t(unsigned(std::min(1.0f, scaleA * sbuf[q]) * 255.0f + 0.5f));
+					if (s3) stage3d_carve(s3c->spots, src.stage3d_out->spots, to, bx0, by0, bw, by1 - by0, float(SCALE));      // v31 bonus: "en_tapa"
 					}
 				}
 			}
@@ -3375,8 +3496,17 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 					}
 				}
 			}
+			if (s3) stage3d_carve(s3c->spots, src.stage3d_out->spots, to - std::ptrdiff_t(y1 - y0) * (x1 - x0), x0, y0, x1 - x0, y1 - y0, float(SCALE));
 			return;
 		}
+		if (resto && inst.row >= 0 && inst.row < 64 && !(crossed >> inst.row & 1)) { auto const &sc = s3c->cross[src.stage3d_out->second ? 1 : 0];
+			if (!sc.id.empty() && sc.hw > 1 && sc.hh > 1 && inst.p->id.compare(0, sc.id.size(), sc.id) == 0) { crossed |= std::uint64_t(1) << inst.row; const bool mir = inst.flip != inst.p->ref_flip; const float S = float(SCALE), wide = float(inst.p->width);
+				auto px = [&](float x) { return (float(inst.x0) + (mir ? wide - x : x)) * S; }; const float gy = (float(inst.y0) + sc.foot) * S, cx = px(sc.cx) + sc.dx * S, cy = gy + sc.dy * S, rx = sc.hw * S, ry = sc.hh * S;
+				float ax = cx - rx, bx = cx + rx, wy = 1.6f * S; for (auto const &w : sc.wheels) { ax = std::min(ax, px(w.first) - w.second * S); bx = std::max(bx, px(w.first) + w.second * S); }
+				const int x0 = std::max(0, int(ax)), x1 = std::min(int(HD_W), int(bx) + 1), y0 = std::max(0, int(std::min(cy - ry, gy - wy))), y1 = std::min(int(HD_H), int(std::max(cy + ry, gy + wy)) + 1);
+				if (x1 > x0 && y1 > y0) { dim_table dim(inst.level); auto &c = open_cmd(CMD_SHADE, OWN_PROP); c.x = x0; c.y = y0; c.w = x1 - x0; c.h = y1 - y0; c.mat = MAT_UNLIT; c.rgb = dim(0xff0a0810u) & 0xffffffu; c.data = std::uint32_t(out.alpha.size()); out.alpha.resize(out.alpha.size() + std::size_t(c.w) * c.h); std::uint8_t *to = &out.alpha[c.data];
+					for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x, ++to) { const float u = (float(x) + .5f - cx) / rx, v = (float(y) + .5f - cy) / ry, d = 1 - u * u - v * v; float k = d > 0 ? sc.a * d * std::sqrt(d) : 0;
+						for (auto const &w : sc.wheels) { const float p = (float(x) + .5f - px(w.first)) / (w.second * S), q = (float(y) + .5f - gy) / wy, e = 1 - p * p - q * q; if (e > 0) k = std::max(k, sc.wa * e); } *to = std::uint8_t(std::min(255.0f, k * 255 + .5f)); } } } }
 		const texture *stored = inst.p->art.get(), *own = m->tinted(stored, &out.keep); auto const &art = *var_tex(inst, ovr(own)); bool mirror = inst.flip != inst.p->ref_flip;      // v24u: variante por atacante
 		if (art.argb.empty() && !art.tint_late) return;      // v24p: original soltado (luz encendida) y sin sustitucion en este cuadro
 		int ox = inst.x0 * SCALE + (mirror ? -inst.p->art_dx_hd : inst.p->art_dx_hd), oy = inst.y0 * SCALE + inst.p->art_dy_hd;      // v23d: art_offset (espejado con la instancia); el recorte de abajo lo mantiene en pantalla
@@ -3385,9 +3515,10 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 			if (!route_solve(*inst.p, src, zr, zi, onx, ony, ohx, ohy, h)) return;
 			double px = inst.x0 * SCALE + (mirror ? inst.p->width * SCALE - r.ax : r.ax) - onx, py = inst.y0 * SCALE + r.ay - ony;
 			ox = int(std::lround(ohx + zr * px - zi * py)) - r.hx; oy = int(std::lround(ohy + zi * px + zr * py)) - r.hy; mirror = false; }
+		if (s3 && !s3c->spots.glows.empty()) stage3d_seat(s3c->spots, src.stage3d_out->spots, inst.p->id, float(inst.x0) + 0.5f * float(inst.p->width), float(inst.y0 + inst.p->height), SCALE, ox, oy);      // v31 bonus: "tapa"
 		const cmd_source how = &art != own ? IMG_SUBST : own != stored ? IMG_TINT : IMG_STORED;
 		if (inst.group_w>0 && inst.group_h>0) {      // grupo que el juego dibuja a otro tamano: unico caso con escala
-			auto &c = open_cmd(CMD_IMAGE, OWN_PROP); c.tex = &art; c.stored = stored; c.how = how; c.scaled = true; c.level = cmd_level(inst.level); c.mat = std::uint8_t(pmat); c.scenery = pmat == MAT_PROP;
+			auto &c = open_cmd(CMD_IMAGE, OWN_PROP); c.tex = &art; c.stored = stored; c.how = how; c.scaled = true; c.level = cmd_level(inst.level); c.rest = tinta; c.mat = std::uint8_t(pmat); c.scenery = pmat == MAT_PROP || resto;
 			rect_rows rows(out.rects); rows.next(); rows.add(ox, oy, inst.group_w * SCALE, inst.group_h * SCALE, 0, 0); out.rects.back().sw = std::int16_t(art.width); out.rects.back().sh = std::int16_t(art.height); close_cmd(art.width, art.height);
 			return;
 		}
@@ -3403,15 +3534,15 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 		if (zona_r && inst.p->scene == lc->scene) for (auto const &zo : lc->zona.objs) if (inst.p->id.compare(0, zo.prefix.size(), zo.prefix) == 0) {
 			int row = zo.row >= 0 ? zo.row : inst.y0 + inst.p->height / 2;
 			zk = 1.0f - lc->zona.obj * zona_sample(inst.x0 + 0.5 * inst.p->width, row, zo.half); break; }
-		auto &c = open_cmd(CMD_IMAGE, OWN_PROP); c.tex = &art; c.stored = stored; c.how = how; c.flip_x = mirror; c.level = cmd_level(inst.level); c.levels = plv; c.zone = std::uint16_t(std::min(256u, std::uint32_t(zk * 256.0f + 0.5f)));
-		c.mat = std::uint8_t(pmat); c.normals = pnm; c.scenery = pmat == MAT_PROP;      // v24q: efectos, textos y HUD tapan al escenario (los OBJ del escenario no)
+		auto &c = open_cmd(CMD_IMAGE, OWN_PROP); c.tex = &art; c.stored = stored; c.how = how; c.flip_x = mirror; c.rest = tinta; c.level = cmd_level(inst.level); c.levels = plv; c.zone = std::uint16_t(std::min(256u, std::uint32_t(zk * 256.0f + 0.5f)));
+		c.mat = std::uint8_t(pmat); c.normals = pnm; c.scenery = pmat == MAT_PROP || resto;      // v24q: efectos, textos y HUD tapan al escenario (los OBJ del escenario no)
 		rect_rows rows(out.rects); rows.next(); rows.add(ox + x0, oy + y0, x1 - x0, y1 - y0, x0, y0); close_cmd(art.width, art.height);
 	};
 	auto raster = [&](cmd_pass &pass) { prof_scope ps_(6);
 	for (int n = 0; n < 4; ++n) {
 		int layer = src.layer_order[n];
 		if (layer < 0) continue;
-		if (layer > 0) { if (lit && ((lc->gpu_layers >> layer) & 1u)) continue;      // v24 LUZ: cielo, nubes, piso y avion los pinta la GPU
+		if (layer > 0) { if (s3) continue; if (lit && ((lc->gpu_layers >> layer) & 1u)) continue;      // v24 LUZ: cielo, nubes, piso y avion los pinta la GPU
 			if (view != 2 && !native(PLANE_TILE, layer, 0)) return false; continue; }
 		int i = src.obj_count - 1;      // el hardware dibuja del ultimo al primero
 		std::vector<char> prop_done(instances.size(), 0);
@@ -3426,7 +3557,7 @@ bool compositor::decide(const frame_source &src, frame_result &result, frame_cmd
 			i = j - 1;
 		}
 		// Pixeles de la capa inmediatamente inferior con prioridad sobre los OBJ.
-		if (n > 0 && src.layer_order[n - 1] > 0 && view != 2 && !(lit && ((lc->gpu_layers >> src.layer_order[n - 1]) & 1u)) && !native(PLANE_TILE_HIGH, src.layer_order[n - 1], 0)) return false;
+		if (n > 0 && src.layer_order[n - 1] > 0 && view != 2 && !s3 && !(lit && ((lc->gpu_layers >> src.layer_order[n - 1]) & 1u)) && !native(PLANE_TILE_HIGH, src.layer_order[n - 1], 0)) return false;
 	}
 		pass.count = std::uint32_t(out.cmds.size()) - pass.first; return true;
 	};
@@ -3447,7 +3578,7 @@ bool compositor::compose(const frame_source &src, std::uint32_t *hd, frame_resul
 	// v25y FASE 4: la tarjeta pinta el cuadro entero o nada; si no puede, lo pinta el procesador
 	gpu_why why = GPU_NOT_READY; gpu_list card = {}; double ms[2] = {}; const bool ask = result.presented && src.gpu != GPU_OFF && m->gpu;
 	if (ask) { const double t0 = prof_now(); bool named = m->gpu_build(); if (m->gpu->painter.step < 6) m->gpu_filter(); named = m->gpu_light() && named; card.behind = m->list.behind;
-		card.cmds = m->gpu->cmds.data(); card.rects = m->list.rects.data(); card.pixels = m->list.pixels.data(); card.alpha = m->list.alpha.data(); card.levels = m->list.levels; card.passes = m->list.passes; for (int n = 0; n < 2; ++n) card.pass[n] = m->list.pass[n];
+		card.cmds = m->gpu->cmds.data(); card.rects = m->list.rects.data(); card.pixels = m->list.pixels.data(); card.alpha = m->list.alpha.data(); card.levels = m->list.levels; card.aguas = m->list.aguas.data(); card.naguas = int(m->list.aguas.size()); card.silueta = m->list.silueta; card.passes = m->list.passes; card.stage3d = src.stage3d_out && src.stage3d_out->on ? src.stage3d_out : nullptr; for (int n = 0; n < 2; ++n) card.pass[n] = m->list.pass[n];
 		why = named ? m->gpu->painter.paint(m->gpu->painter.user, card) : GPU_NO_NUMBER; result.on_gpu = why == GPU_DONE && src.gpu == GPU_SHOW; ms[1] = prof_now() - t0; }
 	if (result.presented && !result.on_gpu) for (auto const &c : m->list.cmds) if (c.kind == CMD_IMAGE && c.tex && c.tex->tint_late && c.tex->argb.empty() && c.stored) m->tint_fill(*c.stored, const_cast<texture &>(*c.tex));      // FASE 5: al final pinta el procesador
 	if (result.presented && !result.on_gpu) { prof_scope ps_(6); const double t0 = prof_now(); m->paint(m->list, { hd, src.lit_aux, src.lit_behind, src.view_hud, src.view_hud_rows }); ms[0] = prof_now() - t0; }

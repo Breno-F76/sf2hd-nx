@@ -33,6 +33,7 @@ struct Sf2hdGpuLight {
 
 // NULL si este cuadro no lleva luz. El puntero vale hasta el siguiente cuadro dibujado.
 const Sf2hdGpuLight* Sf2hdGetLight();
+const Sf2hdGpuLight* Sf2hdGetFx();      // v31 modo 2D: particulas de un cuadro sin luz (solo los campos fx_*), o NULL
 // Carpeta del paquete de luz (con '/' final) o NULL si no hay paquete de luz.
 const char* Sf2hdLightPackDir();
 int Sf2hdLightPackCount();

@@ -28,7 +28,7 @@
 
 namespace sf2ota {
 
-constexpr const char* kAppVersion      = "1.0.6";
+constexpr const char* kAppVersion      = "1.0.7";
 constexpr const char* kAppSection      = "sf2hd_switch";
 constexpr const char* kDefaultManifest =
     "https://raw.githubusercontent.com/Breno-F76/sf2hd-nx/main/versions.ini";

@@ -22,16 +22,20 @@
 #include <algorithm>
 #include <map>
 #include <deque>
+#include <bcrypt.h>
 #include "burnint.h"
 #include "z80_intf.h"
 #include "sf2hd_music.h"
+#include "sf2hd_propia.h"
 #pragma comment(lib,"mfplat.lib")
 #pragma comment(lib,"mfreadwrite.lib")
 #pragma comment(lib,"mfuuid.lib")
 #pragma comment(lib,"ole32.lib")
 #pragma comment(lib,"shlwapi.lib")
+#pragma comment(lib,"bcrypt.lib")
 using Microsoft::WRL::ComPtr;
 unsigned int sf2music_fm_mute=0, sf2music_oki_mute=0;
+void Sf2hdVersusLog(const char* text);		// sf2hd_fbneo.cpp: una linea en sf2hd/sf2hd.log
 namespace {
 struct Track {int id,header; const char* file; bool loop;};
 const Track tracks[]={
@@ -103,6 +107,9 @@ double gains[3]={0,0,0},fromGains[3]={0,0,0},toGains[3]={0,0,0};
 int rampLeft=0,rampTotal=1;bool retainedBlock=false;
 std::vector<short> prepared;
 int normalOf(int id) {static const int map[]={1,2,3,5,4,6,7,8,9,10,11,12};if(id>=1&&id<=12)return id;if(id>=0x79&&id<=0x84)return map[id-0x79];return -1;}
+// 1.0.7: MP3 del jugador para esa cancion de pelea (normal o rapida); vacia = la del juego
+std::wstring propia[12];
+const std::wstring& propiaDe(int id) {static const std::wstring nada;int n=normalOf(id);if(n>0)for(int i=0;i<12;i++)if(kSfPropia[i].id==n)return propia[i];return nada;}
 bool criticalOf(int id) {return id>=0x79&&id<=0x84;}
 int criticalFor(int normal) {for(int id=0x79;id<=0x84;id++)if(normalOf(id)==normal)return id;return -1;}
 
@@ -138,6 +145,27 @@ bool readWhole(const std::wstring& file,std::vector<BYTE>& out){
  if(ok){out.resize((size_t)sz.QuadPart);size_t got=0;while(ok&&got<out.size()){DWORD n=0;ok=ReadFile(h,out.data()+got,(DWORD)std::min<size_t>(out.size()-got,1<<20),&n,nullptr)&&n>0;got+=n;}}
  CloseHandle(h);return ok;
 }
+// 1.0.5 (29-dic): solo suenan las canciones oficiales del juego. Si el MP3 no es el de fabrica (cambiado, editado o anadido) no se abre y queda la
+// musica original del arcade, igual que cuando falta el archivo. Tabla: herramientas/huellas_musica.py (rehacerla al cambiar una cancion).
+struct Official {const char *file,*sha;};
+const Official official[]={
+#include "sf2hd_music_hashes.inc"
+};
+std::string sha256(const std::vector<BYTE>& b){
+ BCRYPT_ALG_HANDLE alg=nullptr;BCRYPT_HASH_HANDLE hash=nullptr;unsigned char digest[32];std::string out;
+ if(BCryptOpenAlgorithmProvider(&alg,BCRYPT_SHA256_ALGORITHM,nullptr,0)!=0)return out;
+ if(BCryptCreateHash(alg,&hash,nullptr,0,nullptr,0,0)==0){
+  if(BCryptHashData(hash,(PUCHAR)b.data(),(ULONG)b.size(),0)==0&&BCryptFinishHash(hash,digest,32,0)==0)for(int i=0;i<32;i++){char h[3];sprintf(h,"%02x",digest[i]);out+=h;}
+  BCryptDestroyHash(hash);
+ }
+ BCryptCloseAlgorithmProvider(alg,0);return out;
+}
+// Vacio = Windows no pudo calcular la huella: no es culpa del archivo, se deja sonar.
+bool isOfficial(const char* file,const std::vector<BYTE>& b){
+ std::string s=sha256(b);if(s.empty())return true;
+ for(const auto& o:official)if(!strcmp(o.file,file)&&s==o.sha)return true;
+ return false;
+}
 // v25d: sin cache entre pistas (memoria): el flujo en memoria de cada lector abierto ya guarda su copia del archivo.
 bool trackBytes(int id,const std::wstring& file,std::vector<BYTE>& b){
  if(!readWhole(file,b))return false;event("file_bytes",id,(int)b.size());return true;      // traza: que archivo suena
@@ -159,16 +187,21 @@ void decodeWorker() {
   if(gen!=d.generation){
    d.generation=gen;d.id=id;d.reader.Reset();d.pending.clear();d.pos=0;d.track=find(id);d.loopStart=0;d.emptyEnds=0;
    if(d.track&&SUCCEEDED(mf)){
-    std::wstring file=root+std::wstring(d.track->file,d.track->file+strlen(d.track->file));
+    HRESULT hr=E_INVALIDARG;
+    for(int suya=propiaDe(id).empty()?0:1;suya>=0&&FAILED(hr);suya--){
+    d.reader.Reset();d.loopStart=0;
+    std::wstring file=suya?propiaDe(id):root+std::wstring(d.track->file,d.track->file+strlen(d.track->file));
     std::ifstream side((file+L".loop.txt").c_str());bool valid=true;
     if(side.is_open()&&(!(side>>d.loopStart)||!std::isfinite(d.loopStart)||d.loopStart<0))valid=false;
     ComPtr<IMFAttributes> attr;MFCreateAttributes(&attr,2);attr->SetUINT32(MF_READWRITE_DISABLE_CONVERTERS,FALSE);
-    HRESULT hr=E_INVALIDARG;
-    if(valid){std::vector<BYTE> bytes;
-     if(trackBytes(id,file,bytes)){ComPtr<IStream> mem;mem.Attach(SHCreateMemStream(bytes.data(),(UINT)bytes.size()));std::vector<BYTE>().swap(bytes);ComPtr<IMFByteStream> bs;
+    if(valid){std::vector<BYTE> bytes;bool good=suya!=0;
+     if(trackBytes(id,file,bytes)){
+      good=suya||isOfficial(d.track->file,bytes);
+      if(!good){event("file_changed",id,(int)bytes.size());Sf2hdVersusLog((std::string("musica: ")+d.track->file+" no es la original del juego; suena la del arcade").c_str());}
+      ComPtr<IStream> mem;if(good)mem.Attach(SHCreateMemStream(bytes.data(),(UINT)bytes.size()));std::vector<BYTE>().swap(bytes);ComPtr<IMFByteStream> bs;
       if(mem&&SUCCEEDED(MFCreateMFByteStreamOnStream(mem.Get(),&bs))){ComPtr<IMFAttributes> ba;if(SUCCEEDED(bs.As(&ba)))ba->SetString(MF_BYTESTREAM_CONTENT_TYPE,L"audio/mpeg");
        hr=MFCreateSourceReaderFromByteStream(bs.Get(),attr.Get(),&d.reader);}}
-     if(FAILED(hr))hr=MFCreateSourceReaderFromURL(file.c_str(),attr.Get(),&d.reader);}
+     if(FAILED(hr)&&good)hr=MFCreateSourceReaderFromURL(file.c_str(),attr.Get(),&d.reader);}
     if(SUCCEEDED(hr)){
      d.reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS,FALSE);d.reader->SetStreamSelection(MF_SOURCE_READER_FIRST_AUDIO_STREAM,TRUE);
      ComPtr<IMFMediaType> type;MFCreateMediaType(&type);type->SetGUID(MF_MT_MAJOR_TYPE,MFMediaType_Audio);type->SetGUID(MF_MT_SUBTYPE,MFAudioFormat_PCM);
@@ -179,7 +212,9 @@ void decodeWorker() {
      UINT32 ch=0,hz=0,bits=0;if(actual){actual->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS,&ch);actual->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,&hz);actual->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE,&bits);}
      if(ch!=2||hz!=(UINT32)rate||bits!=16)hr=E_INVALIDARG;
     }
-    if(FAILED(hr))d.reader.Reset();
+    if(FAILED(hr)){d.reader.Reset();if(suya)Sf2hdVersusLog(("musica propia: no se pudo abrir "+SfAUtf8(file)+"; suena la del juego").c_str());}
+    event(suya?"open_custom":"open_game",id,SUCCEEDED(hr));
+    }
    }
    {std::lock_guard<std::mutex> lock(mutex);if(q.generation==gen){q.status=d.reader?0:-1;q.id=id;}}
   }
@@ -230,6 +265,7 @@ void Sf2MusicInit(const unsigned char* rom,int len,const unsigned char* ram,cons
  enabled=driver&&strcmp(driver,"sf2ce")==0&&len==65536&&(~crc)==0x08f6b60eU&&rate>0;
  wchar_t path[32768];GetModuleFileNameW(nullptr,path,32768);root=path;root=root.substr(0,root.find_last_of(L"\\/")+1);
  std::ifstream ini((root+L"sf2hd\\sf2hd.ini").c_str());std::string line;
+ int custom=0;std::wstring folder;for(auto& r:propia)r.clear();
  while(std::getline(ini,line)){size_t p=line.find('=');if(p==std::string::npos)continue;
   std::string key=line.substr(0,p);key.erase(std::remove_if(key.begin(),key.end(),[](char c){return c==' '||c=='\t'||c=='\r';}),key.end());
   // v24z: SIN depender del idioma de Windows. La configuracion de FBNeo (cona.cpp) hace setlocale(LC_ALL, "") antes de iniciar el driver;
@@ -241,8 +277,11 @@ void Sf2MusicInit(const unsigned char* rom,int len,const unsigned char* ram,cons
   if(key=="music_commit_frames")commitFrames=std::max(12,std::min(120,atoi(line.c_str()+p+1)));
   if(key=="music_continuity")continuity=atoi(line.c_str()+p+1)!=0;
   if(key=="music_critical_policy"){std::string value=line.substr(p+1);value.erase(std::remove_if(value.begin(),value.end(),[](char c){return c==' '||c=='\t'||c=='\r';}),value.end());criticalContinue=value!="original";}
+  if(key=="music_custom")custom=atoi(line.c_str()+p+1);
+  if(key=="music_folder"){std::string v=line.substr(p+1);while(!v.empty()&&(v.back()=='\r'||v.back()==' '))v.pop_back();folder=SfDeUtf8(v);}
   if(key=="music_enabled"&&atoi(line.c_str()+p+1)==0)enabled=false;
  }
+ if(enabled&&custom==1&&!folder.empty()){int n=SfPropiaMira(folder,propia);event("custom",n);Sf2hdVersusLog(("musica propia: "+std::to_string(n)+" de 12 en "+SfAUtf8(folder)).c_str());}
  const char* net=getenv("SF2HD_MUSIC_ONLINE");if(net&&*net)onlineAllowed=atoi(net)==1;
  const char* delay=getenv("SF2HD_MUSIC_COMMIT_FRAMES");if(delay&&*delay)commitFrames=std::max(12,std::min(120,atoi(delay)));
  const char* off=getenv("SF2HD_MUSIC_ENABLED");if(off&&atoi(off)==0)enabled=false;
@@ -315,7 +354,7 @@ void applyAccepted(int id,int ix) {
    if(battleNormal!=normal){battleNormal=normal;normalEngaged=false;request(1,normal,true);request(2,-1,true);event("match_track",normal);}
    // v28: el juego pide la musica rapida en cualquier round; con music_critical_policy=continue la decide applyContext (solo si ese KO
    // termina la partida) y la orden del juego no cambia nada.
-   if(!criticalContinue){criticalWanted=criticalOf(id);if(criticalWanted)request(2,id);} // same accepted command does not reset a cursor
+   if(!criticalContinue){criticalWanted=criticalOf(id)&&propiaDe(id).empty();if(criticalWanted)request(2,id);} // same accepted command does not reset a cursor
    if(!criticalOf(id))event("normal_requested",normal);
   }else if(normal<0&&isMusic(id))endBattle();
  }
@@ -375,7 +414,7 @@ void applyContext(bool region,bool last,int p,int round){
   event("phase",p,round);
   if(p==6&&lastPhase!=6&&battleNormal>=0){criticalWanted=false;event("round_restore",battleNormal);}
  }
- if(last&&criticalContinue&&!criticalWanted&&!ending&&battleNormal>=0){
+ if(last&&criticalContinue&&!criticalWanted&&!ending&&battleNormal>=0&&propiaDe(battleNormal).empty()){
   int id=criticalFor(battleNormal);criticalWanted=true;request(2,id,true);event("last_round_critical",id,round); // siempre desde el corte
  }
  combatWindow=region;lastPhase=p;lastRound=round;
@@ -450,6 +489,8 @@ void Sf2MusicPrepare(int samples){
  for(int c=0;c<8;c++)if(isMusic(fmOwner[c]))sf2music_fm_mute|=1U<<c;
  for(int c=0;c<4;c++)if(isMusic(okiOwner[c]))sf2music_oki_mute|=1U<<c;
 }
+#include "sf2hd_rain_sound.h"
+#include "sf2hd_portada_video.h"
 void Sf2MusicMix(short* pcm,int samples){
  if(resim)return;
  ++blocks; if(cursorTrace&&trace)fprintf(trace,"pcm,%d,%llu,%u\n",samples,blocks,(unsigned)nCurrentFrame);
@@ -469,6 +510,7 @@ void Sf2MusicMix(short* pcm,int samples){
   }
  }else fade=0;
  if(mp3Raw)fwrite(external.data(),4,samples,mp3Raw);
+ Sf2hdRainSoundMix(pcm,samples);Sf2hdPortadaMezcla(pcm,samples);
  wavWrite(pcm,samples);
 }
 

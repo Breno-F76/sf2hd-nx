@@ -41,6 +41,7 @@ bool SwitchConfigLoad(SwitchMenuConfig& cfg, SwitchInput& input, const char* pat
 		else if (strcmp(k, "master_vol") == 0)  cfg.masterVol  = std::clamp((float)atof(v), 0.0f, 1.5f);
 		else if (strcmp(k, "music_vol") == 0)   cfg.musicVol   = std::clamp((float)atof(v), 0.0f, 1.5f);
 		else if (strcmp(k, "difficulty") == 0)  cfg.difficulty = std::clamp(atoi(v), 0, 7);
+		else if (strcmp(k, "game_speed") == 0)  cfg.gameSpeed  = std::clamp(atoi(v), 0, 5);
 		else if (strcmp(k, "free_play") == 0)   cfg.freePlay   = atoi(v) != 0;
 		else if (strcmp(k, "ctrl_preset") == 0) ctrlPreset     = std::clamp(atoi(v), 0, 2);
 		else if (strcmp(k, "btn_lp") == 0)    { bm.lp    = strtoull(v, nullptr, 16); customBindings = true; }
@@ -94,6 +95,7 @@ bool SwitchConfigSave(const SwitchMenuConfig& cfg, const SwitchInput& input, con
 	fprintf(f, "master_vol=%.3f\n", cfg.masterVol);
 	fprintf(f, "music_vol=%.3f\n",  cfg.musicVol);
 	fprintf(f, "difficulty=%d\n",  cfg.difficulty);
+	fprintf(f, "game_speed=%d\n",  cfg.gameSpeed);
 	fprintf(f, "free_play=%d\n",   cfg.freePlay ? 1 : 0);
 	fprintf(f, "ctrl_preset=%d\n", (int)input.preset());
 	fprintf(f, "btn_lp=%llx\n",    (unsigned long long)bm.lp);

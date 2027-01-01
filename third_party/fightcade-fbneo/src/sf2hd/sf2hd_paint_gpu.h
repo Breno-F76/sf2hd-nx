@@ -38,7 +38,7 @@ static const char* const sfPaintHlsl =
 "  float3 c = whole(p).rgb; float l = floor((dot(c, float3(77, 150, 29)) + 128.5) / 256);\n"
 "  c = floor((c * (255 - opt.z) + l * opt.z + 127.5) / 255); c = (c + 0.5) / 256;\n"
 "  float a = opt.x > 0 ? (p.a > 0 ? 1 : 0) : p.a;\n"
-"  return float4(tex2Dlod(tab, float4(c.r, opt.y, 0, 0)).r, tex2Dlod(tab, float4(c.g, opt.y, 0, 0)).r, tex2Dlod(tab, float4(c.b, opt.y, 0, 0)).r, a); }\n"
+"  return float4(tex2Dlod(tab, float4(c.r, opt.y, 0, 0)).r, tex2Dlod(tab, float4(c.g, opt.y, 0, 0)).g, tex2Dlod(tab, float4(c.b, opt.y, 0, 0)).b, a); }\n"
 "float4 plain_ps(float2 t : TEXCOORD0) : COLOR { return tex2Dlod(tex, float4(t, 0, 0)); }\n"
 "float4 color_ps(float2 t : TEXCOORD0) : COLOR { return finish(tex2Dlod(tex, float4(t, 0, 0))); }\n"
 // escala: texel = floor(i * sw / dw) con i entero, corregido con el resto (exacto: los productos caben en 24 bits)
@@ -82,16 +82,18 @@ static const char* const sfPaintHlsl =
 "float4 over_ps(float2 t : TEXCOORD0, float2 v : VPOS) : COLOR { return over(floor(t), v); }\n"
 "float4 overs_ps(float2 t : TEXCOORD0, float2 v : VPOS) : COLOR { return over(scaled(t), v); }\n";
 
+static void SfAguaRelease();      // v31 modo 2D
 static void SfPaintRelease()
 {
 	SfPaintGpu& p = sfPaint;
-	for (int i = 0; i < 2; ++i) RELEASE(p.rt[i])
+	SfAguaRelease(); for (int i = 0; i < 2; ++i) RELEASE(p.rt[i])
 	for (int i = 0; i < SFPT_TINTS; ++i) RELEASE(p.tints[i].t)
 	for (int i = 0; i < 4; ++i) { RELEASE(p.q[i].a) RELEASE(p.q[i].b) RELEASE(p.q[i].hz) RELEASE(p.q[i].dj) }
 	RELEASE(p.aux) RELEASE(p.behind) RELEASE(p.snap) RELEASE(p.depth) for (int i = 0; i < 2; ++i) { RELEASE(p.mark[i]) RELEASE(p.keep[i]) RELEASE(p.over[i]) }
 	RELEASE(p.atlas) RELEASE(p.rows) RELEASE(p.vs) RELEASE(p.plain) RELEASE(p.color) RELEASE(p.scale) RELEASE(p.tint) RELEASE(p.decl) RELEASE(p.saved) RELEASE(p.cpu)
 	const bool bad = p.bad, on = p.on; p = SfPaintGpu(); p.bad = bad; p.on = on;
 }
+static void SfPaintSinLuz() { SfPaintGpu& p = sfPaint; RELEASE(p.aux) RELEASE(p.behind) RELEASE(p.snap) RELEASE(p.depth) }      // v31 modo 2D: 32 MB; vuelven solas si un cuadro las pide
 static void SfPaintLog(const char* text) { Sf2hdStoreLog((std::string("pintor de la tarjeta: ") + text).c_str()); }
 static bool SfPaintInit()
 {
@@ -127,10 +129,14 @@ static void SfPaintClockEnd(int k) { if (k < 0) return; SfPaintClock& q = sfPain
 static const SfStoreTex* SfPaintFind(const sf2hd::store_ref& r) { auto k = sfStore.map.find(r.id); if (k == sfStore.map.end() || !k->second.ready || k->second.gen != r.gen || !k->second.t) { sfPaint.missing = r.id; return NULL; } return &k->second; }
 static bool SfPaintSame(const sf2hd::store_ref& a, const sf2hd::store_ref& b) { return a.id == b.id && a.gen == b.gen; }
 // Destino y paso de pixeles (px, px) a la pantalla de w x h, con el medio pixel de Direct3D 9.
+// v30f: con luz en 16:9 no se pinta la franja de arriba que queda fuera de la ventana. Se pinta antes de mover la camara, asi que el borde sale del cuadro anterior: la camara sube
+// como mucho una fila nativa (4 px HD) por cuadro del juego, mas 24 px que leen los vecinos. Hacia abajo se pinta siempre todo. Si la camara se va a reiniciar, el lienzo entero.
+static bool sfPaintTij = false; static RECT sfPaintFilas = { 0, 0, SFPT_VW, SFPT_VH };
 static bool SfPaintTarget(IDirect3DTexture9* t, int w, int h)
 {
 	IDirect3DSurface9* s = NULL; if (FAILED(t->GetSurfaceLevel(0, &s))) return false; HRESULT r = pD3DDevice->SetRenderTarget(0, s); s->Release(); if (FAILED(r)) return false;
 	D3DVIEWPORT9 vp = { 0, 0, DWORD(w), DWORD(h), 0.0f, 1.0f }; const float scr[4] = { 2.0f / w, -2.0f / h, -1.0f - 1.0f / w, 1.0f + 1.0f / h };
+	const bool tij = sfPaintTij && h == SFPT_VH; if (tij) pD3DDevice->SetScissorRect(&sfPaintFilas); pD3DDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, tij);
 	return SUCCEEDED(pD3DDevice->SetViewport(&vp)) && SUCCEEDED(pD3DDevice->SetVertexShaderConstantF(0, scr, 1));
 }
 static void SfPaintQuad(float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1) { SfPaintVertex v[4] = { { x0, y0, u0, v0 }, { x1, y0, u1, v0 }, { x0, y1, u0, v1 }, { x1, y1, u1, v1 } }; sfPaintVerts.insert(sfPaintVerts.end(), v, v + 4); }
@@ -156,7 +162,7 @@ static int SfPaintTintSlot(int w, int h, unsigned now)
 // FASE 5: superficies de la luz, la primera vez que un cuadro las pide (con la luz apagada no existen: 32 MB menos).
 static bool SfPaintLit()
 {
-	SfPaintGpu& p = sfPaint; if (p.depth) return true; IDirect3DTexture9** t[3] = { &p.aux, &p.behind, &p.snap };
+	SfPaintGpu& p = sfPaint; if (p.depth) return true; RELEASE(p.aux) IDirect3DTexture9** t[3] = { &p.aux, &p.behind, &p.snap };
 	for (int i = 0; i < 3; ++i) { IDirect3DSurface9* s = NULL; if (FAILED(pD3DDevice->CreateTexture(SFPT_W, SFPT_H, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, t[i], NULL)) || FAILED((*t[i])->GetSurfaceLevel(0, &s))) { SfPaintLog("no se pudieron crear los lienzos de la luz"); return false; }
 		pD3DDevice->ColorFill(s, NULL, 0u); s->Release(); }
 	if (FAILED(pD3DDevice->CreateDepthStencilSurface(SFPT_W, SFPT_H, D3DFMT_D24S8, D3DMULTISAMPLE_NONE, 0, FALSE, &p.depth, NULL))) { p.depth = NULL; SfPaintLog("la tarjeta no tiene estarcido de 8 bits"); return false; }
@@ -180,9 +186,25 @@ static void SfPaintBox(const sf2hd::gpu_list& L, const sf2hd::gpu_cmd& c, RECT& 
 	auto grow = [&b](int x0, int y0, int x1, int y1) { x0 = max(x0, 0); y0 = max(y0, 0); x1 = min(x1, int(SFPT_VW)); y1 = min(y1, int(SFPT_VH)); if (x0 >= x1 || y0 >= y1) return; b.left = min(b.left, LONG(x0)); b.top = min(b.top, LONG(y0)); b.right = max(b.right, LONG(x1)); b.bottom = max(b.bottom, LONG(y1)); };
 	if (c.kind != sf2hd::CMD_IMAGE) { const int z = c.kind == sf2hd::CMD_NATIVE ? 4 : 1; grow(c.x * z, c.y * z, (c.x + c.w) * z, (c.y + c.h) * z); }
 	else for (unsigned j = 0; j < c.rects; ++j) { const sf2hd::cmd_rect& r = L.rects[c.first + j]; grow(r.dx, r.dy, r.dx + r.dw, r.dy + r.dh); }
+	if (sfPaintTij) b.top = max(b.top, sfPaintFilas.top);
 }
-static bool SfPaintSurface(IDirect3DTexture9* from, const RECT& r, IDirect3DTexture9* to) { IDirect3DSurface9 *a = NULL, *b = NULL; bool ok = SUCCEEDED(from->GetSurfaceLevel(0, &a)) && SUCCEEDED(to->GetSurfaceLevel(0, &b)) && SUCCEEDED(pD3DDevice->StretchRect(a, &r, b, &r, D3DTEXF_NONE)); RELEASE(a) RELEASE(b) return ok; }
+static bool SfPaintSurface(IDirect3DTexture9* from, const RECT& r, IDirect3DTexture9* to) { if (r.top >= r.bottom) return true; IDirect3DSurface9 *a = NULL, *b = NULL; bool ok = SUCCEEDED(from->GetSurfaceLevel(0, &a)) && SUCCEEDED(to->GetSurfaceLevel(0, &b)) && SUCCEEDED(pD3DDevice->StretchRect(a, &r, b, &r, D3DTEXF_NONE)); RELEASE(a) RELEASE(b) return ok; }
 
+// v31 AGUA: luchadores y poderes boca abajo respecto a la linea de los pies, encima del reflejo de la malla (medio lienzo). Quien esta en el aire se refleja a su altura.
+template <class W> static bool SfPaintMirror(const sf2hd::gpu_list& L, W where)
+{
+	using namespace sf2hd; SfPaintGpu& p = sfPaint; if (!L.passes || !L.pass[0].aux) return true; IDirect3DSurface9 *back = NULL, *old = NULL; pD3DDevice->GetRenderTarget(0, &back); pD3DDevice->GetDepthStencilSurface(&old); pD3DDevice->SetDepthStencilSurface(NULL); bool ok = SUCCEEDED(pD3DDevice->SetRenderTarget(0, sfStage.mirrorTop));
+	const Sf2hdStage3d& d = *sfStage.def; const float suelo = ((d.polish ? d.shine[5] : d.H + d.HC) + L.stage3d->dy) * 4, resto = d.core.keep_row > 0 ? (d.core.keep_row + L.stage3d->dy) * 4 : 0; float scr[4] = { 2.0f / SFPT_VW, 2.0f / SFPT_VH, -1.0f - 2.0f / SFPT_VW, 1.0f - 4.0f * suelo / SFPT_VH + 2.0f / SFPT_VH }; const D3DVIEWPORT9 vp = { 0, 0, SFPT_VW / 2, SFPT_VH / 2, 0.0f, 1.0f }; const RECT tij = { 0, LONG((d.H + L.stage3d->dy + d.HC * d.box[2]) * 2) - 12, SFPT_VW / 2, SFPT_VH / 2 };
+	pD3DDevice->SetViewport(&vp); pD3DDevice->SetScissorRect(&tij); pD3DDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE); pD3DDevice->SetVertexShaderConstantF(0, scr, 1); pD3DDevice->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR); sfPaintVerts.clear();
+	for (size_t k = L.pass[0].first; k < size_t(L.pass[0].first) + L.pass[0].count && ok; ++k) { const gpu_cmd& c = L.cmds[k]; const bool queda = resto > 0 && c.mat == 10 && c.kind == CMD_IMAGE; if (c.kind == CMD_SHADE || !c.aux || (!queda && c.mat != 2 && c.mat != 3 && c.mat != 5)) continue; const SfPaintSrc s = where(k);
+		scr[3] = 1.0f - 4.0f * (queda ? resto : suelo) / SFPT_VH + 2.0f / SFPT_VH; pD3DDevice->SetVertexShaderConstantF(0, scr, 1); const bool scaled = c.kind == CMD_IMAGE && c.scaled;      // materiales: luchadores y efectos
+		pD3DDevice->SetTexture(0, s.t); const float inv[4] = { scaled ? 1.0f : 1.0f / s.w, scaled ? 1.0f : 1.0f / s.h, 0, 0 }, o[4] = { c.opaque ? 1.0f : 0.0f, (s.row + 0.5f) / SFPT_ROWS, float(c.desat), 0 }; pD3DDevice->SetVertexShaderConstantF(1, inv, 1);
+		pD3DDevice->SetPixelShader(c.kind != CMD_IMAGE ? p.plain : scaled ? p.scale : p.color); pD3DDevice->SetPixelShaderConstantF(0, o, 1); ok = SfPaintGeometry(L, c, s, SfPaintFlush); }
+	pD3DDevice->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT); pD3DDevice->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE); pD3DDevice->SetTexture(0, NULL); pD3DDevice->SetRenderTarget(0, back); pD3DDevice->SetDepthStencilSurface(old); RELEASE(back) RELEASE(old) return ok;
+}
+
+#include "sf2hd_agua_gpu.h"
+static bool sfPaintSilueta = false;      // v31 modo 2D: p.aux lleva la silueta de los luchadores de este cuadro
 static sf2hd::gpu_why SfPaintRun(void*, const sf2hd::gpu_list& L)
 {
 	using namespace sf2hd; SfPaintGpu& p = sfPaint; p.missing = 0; p.quads = p.natives = p.atlasRows = p.tinted = p.runs = 0;
@@ -194,14 +216,14 @@ static sf2hd::gpu_why SfPaintRun(void*, const sf2hd::gpu_list& L)
 	std::vector<IDirect3DTexture9*>& maps = sfPaintMaps; maps.assign(n, (IDirect3DTexture9*)NULL);
 	// 1) que todo este: texturas, filas de color y sitio para los parches. Hasta aqui no se toca la tarjeta.
 	std::vector<SfPaintSrc>& src = sfPaintSrc; src.assign(n, SfPaintSrc()); const unsigned now = ++p.clock; bool tintWork = false;
-	struct RowKey { int level, levels, zone; } keys[SFPT_ROWS] = { { 15, 0, 256 } }; int rowsUsed = 1, x = 0, y = 0, shelf = 0; bool anyPatch = false;
+	struct RowKey { int level, levels, zone; bool rest; } keys[SFPT_ROWS] = { { 15, 0, 256, false } }; int rowsUsed = 1, x = 0, y = 0, shelf = 0; bool anyPatch = false;
 	for (size_t k = 0; k < n; ++k) { const gpu_cmd& c = L.cmds[k]; SfPaintSrc& s = src[k]; s.tint = -1; s.mw = s.mh = 0;
 		if (c.map.id) { const SfStoreTex* e = SfPaintFind(c.map); if (!e) return GPU_MISSING; maps[k] = e->t; s.mw = e->w; s.mh = e->h; }
 		if (c.kind != CMD_IMAGE) {      // parche: a una estanteria del atlas
 			if (c.w > SFPT_W) return GPU_NO_ROOM; if (x + c.w > SFPT_W) { x = 0; y += shelf; shelf = 0; } if (y + c.h > SFPT_PH) return GPU_NO_ROOM;
 			s.t = p.atlas; s.w = SFPT_W; s.h = SFPT_PH; s.ox = x; s.oy = y; x += c.w; shelf = max(shelf, c.h); anyPatch = true; ++p.natives; continue; }
-		if (c.level != 15 || c.levels || c.zone < 256) { int r = 1; while (r < rowsUsed && (keys[r].level != c.level || keys[r].levels != int(c.levels) || keys[r].zone != c.zone)) ++r;
-			if (r == rowsUsed) { if (r == SFPT_ROWS) return GPU_NO_ROOM; keys[r].level = c.level; keys[r].levels = c.levels; keys[r].zone = c.zone; ++rowsUsed; } s.row = r; }
+		if (c.level != 15 || c.levels || c.rest || c.zone < 256) { int r = 1; while (r < rowsUsed && (keys[r].level != c.level || keys[r].rest != c.rest || keys[r].levels != int(c.levels) || keys[r].zone != c.zone)) ++r;
+			if (r == rowsUsed) { if (r == SFPT_ROWS) return GPU_NO_ROOM; keys[r].level = c.level; keys[r].levels = c.levels; keys[r].zone = c.zone; keys[r].rest = c.rest; ++rowsUsed; } s.row = r; }
 		if (c.how == IMG_TINT) {
 			for (int i = 0; i < SFPT_TINTS && s.tint < 0; ++i) { SfPaintTint& e = p.tints[i]; if (e.t && SfPaintSame(e.guide, c.tex) && SfPaintSame(e.base, c.base) && SfPaintSame(e.table, c.table)) { s.tint = i; e.used = now; } }
 			if (s.tint < 0) { if (!SfPaintFind(c.tex) || !SfPaintFind(c.base) || !SfPaintFind(c.table)) return GPU_MISSING; tintWork = true; }
@@ -210,7 +232,7 @@ static sf2hd::gpu_why SfPaintRun(void*, const sf2hd::gpu_list& L)
 	// 2) lo que cambia en cada cuadro: tablas de color y parches
 	D3DLOCKED_RECT lr;
 	if (rowsUsed > 1) { if (FAILED(p.rows->LockRect(0, &lr, NULL, D3DLOCK_DISCARD))) { p.bad = true; return GPU_ERROR; }
-		for (int r = 0; r < rowsUsed; ++r) { unsigned* o = (unsigned*)((unsigned char*)lr.pBits + size_t(r) * lr.Pitch); for (int v = 0; v < 256; ++v) { unsigned q = keys[r].level != 15 ? unsigned(v * (0x0f + 2 * keys[r].level) / 0x2d) : unsigned(v); if (keys[r].levels && L.levels) q = L.levels[q]; if (keys[r].zone < 256) q = q * keys[r].zone >> 8; o[v] = (q & 255) * 0x01010101u; } }
+		for (int r = 0; r < rowsUsed; ++r) { unsigned* o = (unsigned*)((unsigned char*)lr.pBits + size_t(r) * lr.Pitch); for (int v = 0; v < 256; ++v) { unsigned q = keys[r].level != 15 ? unsigned(v * (0x0f + 2 * keys[r].level) / 0x2d) : unsigned(v); if (keys[r].levels && L.levels) q = L.levels[q]; if (keys[r].zone < 256) q = q * keys[r].zone >> 8; q &= 255; o[v] = q * 0x01010101u; if (keys[r].rest && L.stage3d) { const float* k = L.stage3d->config->rest; o[v] = 0xff000000u | unsigned(min(255.0f, q * k[0] + 0.5f)) << 16 | unsigned(min(255.0f, q * k[1] + 0.5f)) << 8 | unsigned(min(255.0f, q * k[2] + 0.5f)); } } }
 		p.rows->UnlockRect(0); }
 	else if (!p.plainRow) {      // la fila 0 (tal cual) hace falta siempre
 		if (FAILED(p.rows->LockRect(0, &lr, NULL, D3DLOCK_DISCARD))) { p.bad = true; return GPU_ERROR; } unsigned* o = (unsigned*)lr.pBits; for (unsigned v = 0; v < 256; ++v) o[v] = v * 0x01010101u; p.rows->UnlockRect(0); }
@@ -245,10 +267,14 @@ static sf2hd::gpu_why SfPaintRun(void*, const sf2hd::gpu_list& L)
 	pD3DDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE); pD3DDevice->SetTexture(0, NULL); pD3DDevice->SetTexture(1, p.rows);
 	auto where = [&](size_t k) { SfPaintSrc s = src[k]; if (s.tint >= 0) { s.t = p.tints[s.tint].t; s.w = p.tints[s.tint].tw; s.h = p.tints[s.tint].th; } return s; };
 	auto stencil = [](DWORD func, DWORD bit, DWORD ref, bool write) { pD3DDevice->SetRenderState(D3DRS_STENCILFUNC, func); pD3DDevice->SetRenderState(D3DRS_STENCILREF, ref); pD3DDevice->SetRenderState(D3DRS_STENCILMASK, bit); pD3DDevice->SetRenderState(D3DRS_STENCILWRITEMASK, write ? bit : 0); };
+	{ const int pasos = lit && sfLigera ? Sf2hdCameraSteps() : 0; sfPaintTij = pasos > 0; sfPaintFilas.top = sfPaintTij ? max(0L, LONG(sfVisY0) - 24 - 8 * pasos) : 0; }      // v30f
+	const bool vivo = ok && L.stage3d && lit && Sf2hdStage3dMirror() && SfStage3dDraw(*L.stage3d, sfPaintFilas, 1) && SfPaintMirror(L, where);      // v31: reflejo del agua, solo con la luz en ALTA
+	const bool stage3d = ok && L.stage3d && SfStage3dDraw(*L.stage3d, sfPaintFilas, vivo ? 2 : 0);      // v31: escenario en 3D, debajo de todo
+	sfLuchCaja.left = 1536; sfLuchCaja.top = 896; sfLuchCaja.right = sfLuchCaja.bottom = 0; if (lit) for (size_t k = 0; k < n; ++k) if (L.cmds[k].aux && (L.cmds[k].mat == 2 || L.cmds[k].mat == 3)) SfPaintBox(L, L.cmds[k], sfLuchCaja);
 	if (lit && ok) { ok = SfPaintTarget(p.behind, SFPT_VW, SFPT_VH) && (!L.behind || SUCCEEDED(pD3DDevice->Clear(0, NULL, D3DCLEAR_TARGET, 0, 0, 0))) && SUCCEEDED(pD3DDevice->SetDepthStencilSurface(p.depth)) && SUCCEEDED(pD3DDevice->Clear(0, NULL, D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1.0f, 0)); }
 	if (ok && L.passes) { const int want = L.pass[0].alpha && !L.pass[0].hud ? 1 : 0; if (p.margin != want) {      // FASE 5: el margen del lienzo va transparente si lo lee el sombreador de luz y negro opaco si se ensena tal cual
 		IDirect3DSurface9* s = NULL; if (SUCCEEDED(p.rt[0]->GetSurfaceLevel(0, &s))) { const RECT m[2] = { { SFPT_VW, 0, SFPT_W, SFPT_H }, { 0, SFPT_VH, SFPT_VW, SFPT_H } }; for (int i = 0; i < 2; ++i) pD3DDevice->ColorFill(s, &m[i], want ? 0u : 0xff000000u); s->Release(); p.margin = want; } } }
-	for (int i = 0; i < L.passes && ok; ++i) { const cmd_pass& pass = L.pass[i]; IDirect3DTexture9* canvas = p.rt[pass.hud ? 1 : 0]; ok = SfPaintTarget(canvas, SFPT_VW, SFPT_VH) && SUCCEEDED(pD3DDevice->Clear(0, NULL, D3DCLEAR_TARGET, pass.clear, 0, 0));
+	for (int i = 0; i < L.passes && ok; ++i) { const cmd_pass& pass = L.pass[i]; IDirect3DTexture9* canvas = p.rt[pass.hud ? 1 : 0]; if (pass.hud) sfPaintTij = false; ok = SfPaintTarget(canvas, SFPT_VW, SFPT_VH) && SUCCEEDED(pD3DDevice->Clear(0, NULL, D3DCLEAR_TARGET, pass.clear, 0, 0)); if (ok && stage3d && !pass.hud) SfStage3dCopy(canvas, sfPaintFilas);
 		const size_t end = size_t(pass.first) + pass.count, none = ~size_t(0); size_t run = none; sfPaintBoxes.clear();      // run: primera orden del tramo que tapa escenario, con el lienzo de antes ya copiado
 		IDirect3DTexture9* tex = NULL; IDirect3DPixelShader9* ps = NULL; float opt[4] = { -1, -1, -1, 0 };
 		// Fin de un tramo: behind se queda con la copia en los pixeles que ese tramo tapa por primera vez
@@ -258,7 +284,7 @@ static sf2hd::gpu_why SfPaintRun(void*, const sf2hd::gpu_list& L)
 		for (size_t k = pass.first; k < end && ok; ++k) { const gpu_cmd& c = L.cmds[k]; const SfPaintSrc s = where(k);
 			if (run != none && !c.keep) { keepRun(k); if (!ok) break; }
 			if (run == none && c.keep) { RECT b = { SFPT_VW, SFPT_VH, 0, 0 }; for (size_t j = k; j < end && L.cmds[j].keep; ++j) SfPaintBox(L, L.cmds[j], b); if (b.left < b.right && !SfPaintSurface(canvas, b, p.snap)) { ok = false; break; } run = k; ++p.runs; }
-			const bool scaled = c.kind == CMD_IMAGE && c.scaled; bool mixing = c.soft && !c.keep;      // mixing: bordes suaves que behind puede guardar o que caen en un lienzo transparente: mezcla exacta
+			const bool scaled = c.kind == CMD_IMAGE && c.scaled; bool mixing = lit && c.soft && !c.keep;      // v31: sin luz no hay copia (p.snap) y el escenario en 3D ya esta debajo: la mezcla normal es exacta. mixing: bordes suaves que behind puede guardar o que caen en un lienzo transparente: mezcla exacta
 			if (pass.alpha && !pass.hud) { RECT b = { SFPT_VW, SFPT_VH, 0, 0 }, o; SfPaintBox(L, c, b); if (mixing && !L.behind) { bool over = false; for (size_t j = 0; j < sfPaintBoxes.size() && !over; ++j) over = IntersectRect(&o, &b, &sfPaintBoxes[j]) != 0; mixing = over; } sfPaintBoxes.push_back(b); }      // sin nada debajo la mezcla normal ya es exacta
 			if (mixing) { RECT b = { SFPT_VW, SFPT_VH, 0, 0 }; SfPaintBox(L, c, b); if (b.left >= b.right) continue; if (!SfPaintSurface(canvas, b, p.snap)) { ok = false; break; } }
 			if (s.t != tex || scaled || mixing) { const bool raw = scaled || mixing; pD3DDevice->SetTexture(0, s.t); const float inv[4] = { raw ? 1.0f : 1.0f / s.w, raw ? 1.0f : 1.0f / s.h, 0, 0 }; pD3DDevice->SetVertexShaderConstantF(1, inv, 1); tex = raw ? NULL : s.t; }
@@ -266,11 +292,12 @@ static sf2hd::gpu_why SfPaintRun(void*, const sf2hd::gpu_list& L)
 			if (want != p.plain) { const float o[4] = { c.opaque ? 1.0f : 0.0f, (s.row + 0.5f) / SFPT_ROWS, float(c.desat), 0 }; if (memcmp(o, opt, sizeof(o))) { memcpy(opt, o, sizeof(o)); pD3DDevice->SetPixelShaderConstantF(0, opt, 1); } }
 			if (mixing) { const float cs[4] = { 1.0f / s.w, 1.0f / s.h, 0, 0 }; pD3DDevice->SetPixelShaderConstantF(10, cs, 1); pD3DDevice->SetTexture(3, p.snap); pD3DDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE); }
 			ok = SfPaintGeometry(L, c, s, SfPaintFlush);
+			for (int w = 0; w < L.naguas && ok; ++w) if (L.aguas[w].cmd == k) { ok = SfPaintAgua(L, c, s, L.aguas[w]); tex = NULL; ps = NULL; opt[0] = -1; }      // v31 modo 2D
 			if (mixing) { pD3DDevice->SetTexture(3, NULL); pD3DDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE); } }
 		if (run != none && ok) keepRun(end);
 		if (!pass.aux || !ok) continue;
 		// aux: en cada pixel manda la orden que cubre al menos la mitad; si no, la primera sobre pixel sin material. Dos pasadas: firme (siempre) y suave (solo sin material)
-		ok = SfPaintTarget(p.aux, SFPT_VW, SFPT_VH) && SUCCEEDED(pD3DDevice->Clear(0, NULL, D3DCLEAR_TARGET, 0, 0, 0)); pD3DDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE); pD3DDevice->SetRenderState(D3DRS_STENCILENABLE, TRUE); pD3DDevice->SetVertexShaderConstantF(1, one, 1);
+		ok = SfPaintTarget(p.aux, SFPT_VW, SFPT_VH) && SUCCEEDED(pD3DDevice->Clear(0, NULL, D3DCLEAR_TARGET | (pass.aux_clear ? D3DCLEAR_STENCIL : 0), pass.aux_clear, 0, pass.aux_clear ? 1 : 0)); pD3DDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE); pD3DDevice->SetRenderState(D3DRS_STENCILENABLE, TRUE); pD3DDevice->SetVertexShaderConstantF(1, one, 1);
 		IDirect3DTexture9 *relief = NULL; tex = NULL; ps = NULL;
 		for (size_t k = pass.first; k < end && ok; ++k) { const gpu_cmd& c = L.cmds[k]; if (!c.aux) continue; const SfPaintSrc s = where(k); const bool image = c.kind == CMD_IMAGE, solid = c.kind == CMD_NATIVE || (image && c.opaque);
 			if (s.t != tex) pD3DDevice->SetTexture(0, tex = s.t); if (maps[k] != relief) pD3DDevice->SetTexture(3, relief = maps[k]); IDirect3DPixelShader9* want = p.mark[image && c.scaled ? 1 : 0]; if (want != ps) pD3DDevice->SetPixelShader(ps = want);
@@ -280,8 +307,9 @@ static sf2hd::gpu_why SfPaintRun(void*, const sf2hd::gpu_list& L)
 			ok = SfPaintGeometry(L, c, s, [&]() { stencil(D3DCMP_ALWAYS, 1, some, true); if (solid) return SfPaintFlush(); bool r = SfPaintDraw();
 				const float soft[4] = { cs[12], cs[13], 0.5f / 255, 127.5f / 255 }; pD3DDevice->SetPixelShaderConstantF(10, soft, 1); stencil(D3DCMP_NOTEQUAL, 1, 1, some != 0); r = SfPaintFlush() && r; pD3DDevice->SetPixelShaderConstantF(10, cs + 12, 1); return r; }); }
 		pD3DDevice->SetTexture(3, NULL); pD3DDevice->SetRenderState(D3DRS_STENCILENABLE, FALSE); pD3DDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE); }
+	sfPaintSilueta = ok && !lit && L.silueta && L.passes && SfPaintSilueta(L, src);      // v31 modo 2D
 	if (failIn > 0 && !--failIn) ok = false;
-	pD3DDevice->EndScene(); if (lit) pD3DDevice->SetDepthStencilSurface(NULL); pD3DDevice->SetRenderTarget(0, back); RELEASE(back) if (lit) { pD3DDevice->SetDepthStencilSurface(oldDepth); RELEASE(oldDepth) }
+	sfPaintTij = false; pD3DDevice->EndScene(); if (lit) pD3DDevice->SetDepthStencilSurface(NULL); pD3DDevice->SetRenderTarget(0, back); RELEASE(back) if (lit) { pD3DDevice->SetDepthStencilSurface(oldDepth); RELEASE(oldDepth) }
 	for (int i = 0; i < 4; ++i) pD3DDevice->SetTexture(i, NULL);
 	pD3DDevice->SetPixelShader(NULL); pD3DDevice->SetVertexShader(NULL); p.saved->Apply(); SfPaintClockEnd(timer);
 	if (!ok) { p.bad = true; return GPU_ERROR; }
@@ -301,7 +329,7 @@ static sf2hd::gpu_why SfPaintList(void* user, const sf2hd::gpu_list& L)
 // Una vez por cuadro pintado, despues del almacen: prepara el pintor la primera vez (o tras perder el dispositivo) y se lo da al nucleo.
 static void SfPaintTick()
 {
-	SfPaintGpu& p = sfPaint; if (!Sf2hdGpuWanted()) { if (p.on) { p.on = false; Sf2hdGpuPainter(NULL); SfPaintRelease(); } return; }
+	SfPaintGpu& p = sfPaint; if (p.ok) SfAguaTick(); if (!Sf2hdGpuWanted()) { if (p.on) { p.on = false; Sf2hdGpuPainter(NULL); SfPaintRelease(); } return; }
 	if (p.bad) { if (p.on) { p.on = false; Sf2hdGpuPainter(NULL); SfPaintLog("APAGADO por un fallo de la tarjeta; pinta el procesador"); SfPaintRelease(); } return; }
 	if (!p.ok && sfStore.ready && !SfPaintInit()) { p.bad = true; p.on = true; return; }
 	if (p.ok && !p.on) { sf2hd::gpu_painter g; g.paint = SfPaintList; g.check = SfPaintCheck; if (const char* e = getenv("SF2HD_GPU_PASO")) g.step = atoi(e); Sf2hdGpuPainter(&g); p.on = true; }

@@ -9,14 +9,14 @@ namespace sf2hd {
 static std::uint8_t gpu_step(const gpu_cmd &g) {
 	if (g.kind == CMD_NATIVE) return 1; if (g.kind == CMD_SHADE) return 4;
 	if (g.scaled || g.desat) return 6; if (g.how == IMG_TINT) return 5; if (g.how == IMG_SUBST) return 4;
-	return g.flip_x || g.flip_y || g.opaque || g.levels || g.level != 15 || g.zone < 256 ? 2 : 1;
+	return g.flip_x || g.flip_y || g.opaque || g.levels || g.rest || g.level != 15 || g.zone < 256 ? 2 : 1;
 }
 // Llena gpu->cmds. false = algun dibujo no tiene numero.
 bool compositor::impl::gpu_build() {
 	auto &out = gpu->cmds; out.clear(); bool named = true;
 	auto ref = [&named](std::uint32_t part, std::uint32_t no, std::uint32_t gen) { if (!no) named = false; store_ref r = { part | no, gen }; return r; };
 	for (auto const &c : list.cmds) { gpu_cmd g = {}; g.kind = c.kind; g.first = c.first; g.rects = c.rects; g.x = c.x; g.y = c.y; g.w = c.w; g.h = c.h; g.data = c.data; g.rgb = c.rgb; g.level = 15; g.zone = 256;
-		if (c.kind == CMD_IMAGE) { const texture *t = c.tex; g.levels = c.levels;
+		if (c.kind == CMD_IMAGE) { const texture *t = c.tex; g.levels = c.levels; g.rest = c.rest;
 			if (c.owner != OWN_SCENE || c.uv_div) { g.flip_x = c.flip_x; g.flip_y = c.flip_y; g.opaque = c.opaque; g.scaled = c.scaled; g.desat = c.desat; g.level = c.level; g.zone = c.zone; }      // si no, camino rapido: solo levels
 			if (c.how == IMG_SUBST) { g.how = IMG_SUBST; g.tex = ref(STORE_SUBST, t->store_no, t->store_gen); }
 			else if (c.how == IMG_TINT && c.stored && c.stored->tint_base && t != c.stored->tint_base.get()) { const texture &s = *c.stored; g.how = IMG_TINT;
@@ -43,12 +43,12 @@ bool compositor::impl::gpu_light() {
 	for (int n = 0; n < list.passes; ++n) { const cmd_pass &pass = list.pass[n];
 		for (std::uint32_t k = pass.first; k < pass.first + pass.count; ++k) { const draw_cmd &c = list.cmds[k]; gpu_cmd &g = gpu->cmds[k]; const bool image = c.kind == CMD_IMAGE, fast = image && c.owner == OWN_SCENE && !c.uv_div;
 			g.mat = c.kind != CMD_SHADE ? c.mat : std::uint8_t(MAT_UNLIT); const bool dark = g.mat == MAT_UNLIT || g.mat == MAT_NONE;
-			g.aux = pass.aux && !(list.skip_unlit && !dirty && dark); g.keep = list.behind && !fast && (c.kind == CMD_SHADE || !c.scenery);
+			g.aux = pass.aux && !((list.skip_unlit || (pass.aux_clear && c.kind == CMD_SHADE)) && !dirty && dark); g.keep = list.behind && !fast && (c.kind == CMD_SHADE || !c.scenery);
 			const bool clear = pass.alpha && !pass.hud && !list.behind;      // lienzo transparente (la luz pinta el escenario debajo): el sombreador amplifica el alfa 254 / 255
 			if (image) { g.tw = c.tex->width; g.th = c.tex->height; g.soft = ((list.behind && !g.keep) || clear) && !g.opaque && gpu_soft(*c.tex); } else g.soft = clear && c.kind == CMD_SHADE;
 			if (g.aux && image && c.normals && c.normals->w > 0) { const normal_map &nm = *c.normals; if (!nm.store_no) named = false; g.map.id = STORE_MAP | nm.store_no; g.map.gen = 1; g.div = !fast && c.uv_div;
 				if (fast && g.mat == MAT_S1) { if (nm.s3 < 0) { signed char f = 0; for (std::uint32_t q : nm.px) if ((q & 255u) < 64u) { f = 1; break; } nm.s3 = f; } g.s3 = nm.s3 > 0; } }
-			if (list.skip_unlit && g.aux && !dark && !dirty) dirty = !image || gpu_touches(c, list.rects.data()); } }
+			if ((list.skip_unlit || pass.aux_clear) && g.aux && !dark && !dirty) dirty = !image || gpu_touches(c, list.rects.data()); } }
 	return named;
 }
 // Pruebas: quita de la lista (para los DOS pintores) las ordenes de los pasos que aun no tocan.

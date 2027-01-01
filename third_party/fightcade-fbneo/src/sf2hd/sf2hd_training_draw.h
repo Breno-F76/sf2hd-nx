@@ -1,7 +1,7 @@
 // ---- SF2HD: tarjeta de presentacion del MODO ENTRENAMIENTO (solo presentacion). Se incluye una sola vez, desde
 // sf2hd_cine_draw.h: comparte su arte (sf2hd/versus) y sus ayudantes. El guion de entrenamiento es de Ulgrot: la
-// tarjeta dice «TRAINING MODE / by Ulgrot / ulgrot@gmail.com». Dura 3,8 s o hasta que se pulsa un boton (sf2hd_training.h).
-static const float kTrTexto[4][5] = { { 0, 0, 881, 215, 195 }, { 0, 217, 521, 215, 195 }, { 0, 434, 409, 134, 96 }, { 0, 570, 431, 79, 56 } };      // x, y, ancho, alto y linea base de cada texto (entrenamiento.png)
+// tarjeta dice «TRAINING MODE / by Ulgrot». Dura 3,8 s o hasta que se pulsa un boton (sf2hd_training.h).
+static const float kTrTexto[3][5] = { { 0, 0, 881, 215, 195 }, { 0, 217, 521, 215, 195 }, { 0, 434, 409, 134, 96 } };      // x, y, ancho, alto y linea base de cada texto (entrenamiento.png)
 static const int kTrPj = 6;		// luchador de la tarjeta: Zangief
 static const float kTrTextoW = 1024, kTrTextoH = 652;
 static struct { IDirect3DTexture9* tex; bool tried; } sfTr = {};
@@ -27,7 +27,7 @@ static void TrEscena(float s)		// s: segundos desde que el arte esta listo
 	for (int i = 0; i < 2; ++i) { const float d = CiOut(t, 8 + i * 5.0f, 22 + i * 5.0f), xx = X - (1 - d) * 900 + jx * 1.3f, yy = Y - (1 - i) * 188 * z + jy * 1.3f;
 		if (d > 0 && d < 1) for (int j = 3; j > 0; --j) TrTexto(i, xx - (1 - d) * 90 * j, yy, z, .20f); TrTexto(i, xx, yy, z, min(1.0f, d * 1.6f)); }
 	{ const float d = CiOut(t, 26, 44), y0 = Y + 40 * z, w = 760 * z * d; if (d > 0) { SfLoadV q[4] = { CiV(X + 10, y0, CiCol(1, 1, .78f, .30f), 0, 0), CiV(X + 10 + w, y0, CiCol(.0f, 1, .55f, .12f), 0, 0), CiV(X + 8, y0 + 9 * z, CiCol(1, 1, .66f, .16f), 0, 0), CiV(X + 8 + w, y0 + 9 * z, CiCol(.0f, 1, .55f, .12f), 0, 0) }; CiTex(NULL); pD3DDevice->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(SfLoadV)); } }
-	{ const float d = CiOut(t, 32, 50); TrTexto(2, X - (1 - d) * 60, Y + 166 * z, z, d); } { const float d = CiOut(t, 40, 58); TrTexto(3, X + 2 - (1 - d) * 60, Y + 252 * z, z, d); }
+	{ const float d = CiOut(t, 32, 50); TrTexto(2, X - (1 - d) * 60, Y + 166 * z, z, d); }
 	CiRect(sfCi.vig, 0, 0, W, H, 0, 0, 1, 1, D3DCOLOR_ARGB(200, 0, 0, 0), D3DCOLOR_ARGB(200, 0, 0, 0));
 	const float fl = t >= hit ? max(0.0f, 1 - (t - hit) / 9) : 0; CiBlend(true); CiShade(.45f * fl * fl, .80f, .90f, 1); CiBlend(false);
 	CiShade(1 - CiSm(t, 0, 5), 0, 0, 0);

@@ -1,4 +1,4 @@
-// Menu nativo em Portugues inspirado no Launcher oficial SF2HD v1.0.6 (PC) — Nintendo Switch (Port por Breno).
+// Menu nativo em Portugues inspirado no Launcher oficial SF2HD v1.0.7 (PC) — Nintendo Switch (Port por Breno).
 #include "switch_menu.h"
 #include "switch_sf2hd_gpu.h"
 #include "switch_sf2hd_light.h"
@@ -139,10 +139,10 @@ SwitchMenuActions SwitchMenu::draw(SwitchMenuConfig& cfg, SwitchInput& input,
 	if (smallFont) ImGui::PushFont(smallFont);
 	if (gameLoaded) {
 		ImGui::TextColored(ImVec4(0.76f, 0.79f, 0.85f, 0.95f),
-			"v1.0.6  ·  Nintendo Switch Port por Breno  ·  D-Pad / Analógico: Navegar  |  A: Confirmar  |  B / L3+R3: Voltar");
+			"v1.0.7  ·  Nintendo Switch Port por Breno  ·  D-Pad / Analógico: Navegar  |  A: Confirmar  |  B / L3+R3: Voltar");
 	} else {
 		ImGui::TextColored(ImVec4(0.76f, 0.79f, 0.85f, 0.95f),
-			"v1.0.6  ·  Launcher Oficial Switch (Port por Breno)  ·  Escolha um modo para carregar e jogar!");
+			"v1.0.7  ·  Launcher Oficial Switch (Port por Breno)  ·  Escolha um modo para carregar e jogar!");
 	}
 	if (smallFont) ImGui::PopFont();
 	ImGui::EndGroup();
@@ -235,7 +235,7 @@ SwitchMenuActions SwitchMenu::draw(SwitchMenuConfig& cfg, SwitchInput& input,
 
 	if (m_tab == 0) {
 		// ======================== JOGAR & MODOS ========================
-		sectionTitle("MODOS DE JOGO (SF2HD v1.0.6)");
+		sectionTitle("MODOS DE JOGO (SF2HD v1.0.7)");
 
 		if (ImGui::Button("JOGAR SOLO — MODO ARCADE (1P / 2P CLÁSSICO)", ImVec2(-1, 48.0f))) {
 			act.startArcade = true;
@@ -274,6 +274,17 @@ SwitchMenuActions SwitchMenu::draw(SwitchMenuConfig& cfg, SwitchInput& input,
 		};
 		if (ImGui::Combo("Dificuldade da CPU (1 a 8)", &cfg.difficulty, kDiffs, 8)) {
 			act.dipChanged = true; act.configChanged = true;
+		}
+		static const char* kSpeeds[6] = {
+			"100% — Normal (Arcade Original)",
+			"110% — Rápido +1",
+			"120% — Rápido +2 (Hyper)",
+			"130% — Rápido +3",
+			"140% — Rápido +4",
+			"150% — Turbo Máximo"
+		};
+		if (ImGui::Combo("Velocidade da Luta (Arcade / Versus)", &cfg.gameSpeed, kSpeeds, 6)) {
+			act.configChanged = true;
 		}
 		if (ImGui::Checkbox("Free Play (Créditos Infinitos)", &cfg.freePlay)) {
 			act.dipChanged = true; act.configChanged = true;
@@ -333,7 +344,7 @@ SwitchMenuActions SwitchMenu::draw(SwitchMenuConfig& cfg, SwitchInput& input,
 		ImGui::Spacing();
 		ImGui::Separator();
 		if (smallFont) ImGui::PushFont(smallFont);
-		ImGui::TextDisabled("GPU: Compositor %s  |  Shaders de Luz v1.0.6 %s  |  Cache binário ativo (shader_cache/)",
+		ImGui::TextDisabled("GPU: Compositor %s  |  Shaders de Luz v1.0.7 %s  |  Cache binário ativo (shader_cache/)",
 			Sf2hdGpuIsReady() ? "ATIVO" : "OFF",
 			Sf2hdLitIsReady() ? "PRONTOS" : "CARREGANDO");
 		if (smallFont) ImGui::PopFont();
@@ -501,14 +512,14 @@ SwitchMenuActions SwitchMenu::draw(SwitchMenuConfig& cfg, SwitchInput& input,
 			ImGui::Spacing();
 		} else {
 			if (smallFont) ImGui::PushFont(smallFont);
-			ImGui::TextWrapped("Street Fighter II' Champion Edition HD (v1.0.6) rodando nativamente no Nintendo Switch com OpenGL 4.5, Globo 3D, Seleção Colmeia, Modo Treino (Ulgrot) e trilha sonora HD.");
+			ImGui::TextWrapped("Street Fighter II' Champion Edition HD (v1.0.7) rodando nativamente no Nintendo Switch com OpenGL 4.5, Placar HD + Contador de Combos, Globo 3D, Seleção Colmeia, Modo Treino (Ulgrot) e trilha sonora HD.");
 			ImGui::TextDisabled("Dica: durante a luta, pressione L3 + R3 (os dois analógicos) para abrir o menu de pausa.");
 			if (smallFont) ImGui::PopFont();
 			ImGui::Spacing();
 		}
 
 		if (smallFont) ImGui::PushFont(smallFont);
-		ImGui::TextDisabled("Créditos: Street Fighter II' CE (Capcom)  ·  SF2HD v1.0.6 (Alex Cruz)  ·  Modo Treino (Ulgrot)");
+		ImGui::TextDisabled("Créditos: Street Fighter II' CE (Capcom)  ·  SF2HD v1.0.7 (Alex Cruz)  ·  Modo Treino (Ulgrot)");
 		ImGui::TextDisabled("FinalBurn Neo (Fightcade)  ·  Port Nativo Nintendo Switch por Breno.");
 		if (smallFont) ImGui::PopFont();
 	}

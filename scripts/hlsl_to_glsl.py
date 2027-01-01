@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SF2HD = ROOT / "sf2hd_v1.0.6" / "SF2HD" / "sf2hd"
+SF2HD = ROOT / "sf2hd_v1.0.7" / "SF2HD" / "sf2hd"
 OUT_H = ROOT / "generated" / "sf2hd_glsl_shaders.h"
 
 SHADERS = [
@@ -229,6 +229,8 @@ def convert_common_hlsl(raw: str):
 
     # Rename GLSL reserved keyword `flat` -> `v_flat`
     code = re.sub(r"\bflat\b", "v_flat", code)
+    # Fix v1.0.7 Guile HORA: max(0, 1.0 + float3(...)) -> max(vec3(0.0), 1.0 + vec3(...))
+    code = code.replace("max(0, 1.0 + float3(", "max(vec3(0.0), 1.0 + float3(")
 
     # Replace lin(float3 c) and srgb(float3 c) cleanly (avoid vector <= and pow(vec3, float))
     code = re.sub(
@@ -525,6 +527,7 @@ def make_fast_glsl(pack: str, glsl: str, mode: str) -> str:
         want_hon = (mode == "honda")
         want_sun = (mode == "sagat")
         s = s.replace("#define BLA (cY0.x > 0.0 && cY4.w < 1.5)", f"#define BLA {'true' if want_bla else 'false'}")
+        s = s.replace("#define AMAN (cY0.x != 0.0 && cY4.w < 1.5)", f"#define AMAN {'true' if want_bla else 'false'}")
         s = s.replace("#define KEN (cY0.x > 0.0 && cY4.w > 2.5)", f"#define KEN {'true' if want_ken else 'false'}")
         s = s.replace("#define HON (cY0.x > 0.0 && cY4.w >= 1.5 && cY4.w < 2.5)", f"#define HON {'true' if want_hon else 'false'}")
         if not want_sun:

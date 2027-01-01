@@ -49,7 +49,7 @@ static bool SfStoreMemory()
 static bool SfStoreInit()
 {
 	SfStoreGpu& s = sfStore; D3DCAPS9 c; memset(&c, 0, sizeof(c)); char line[240];
-	if (bVidDX9LegacyRenderer) { SfStoreShut("el renderizador antiguo no lo admite"); return false; }
+	if (sfAltLegacy) { SfStoreShut("el renderizador antiguo no lo admite"); return false; }
 	if (FAILED(pD3DDevice->GetDeviceCaps(&c))) { SfStoreShut("la tarjeta no da sus datos"); return false; }
 	if (SfStoreFail("ancho") >= 0) c.MaxTextureWidth = 2048;
 	if (c.MaxTextureWidth < SFST_W || c.MaxTextureHeight < SFST_W || (c.TextureCaps & (D3DPTEXTURECAPS_POW2 | D3DPTEXTURECAPS_SQUAREONLY))) {

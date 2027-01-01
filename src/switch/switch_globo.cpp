@@ -123,6 +123,7 @@ struct GlbGL {
 	using PFN_DeleteBuffers = void (*)(GLsizei, const GLuint*);
 	using PFN_BindBuffer = void (*)(GLenum, GLuint);
 	using PFN_BufferData = void (*)(GLenum, ptrdiff_t, const void*, GLenum);
+	using PFN_BufferSubData = void (*)(GLenum, ptrdiff_t, ptrdiff_t, const void*);
 	using PFN_EnableVertexAttribArray = void (*)(GLuint);
 	using PFN_VertexAttribPointer = void (*)(GLuint, GLint, GLenum, GLboolean, GLsizei, const void*);
 	using PFN_GenFramebuffers = void (*)(GLsizei, GLuint*);
@@ -183,6 +184,7 @@ struct GlbGL {
 	PFN_DeleteBuffers DeleteBuffers = nullptr;
 	PFN_BindBuffer BindBuffer = nullptr;
 	PFN_BufferData BufferData = nullptr;
+	PFN_BufferSubData BufferSubData = nullptr;
 	PFN_EnableVertexAttribArray EnableVertexAttribArray = nullptr;
 	PFN_VertexAttribPointer VertexAttribPointer = nullptr;
 	PFN_GenFramebuffers GenFramebuffers = nullptr;
@@ -230,7 +232,7 @@ struct GlbGL {
 		GLB_LOAD(GetProgramiv); GLB_LOAD(GetProgramInfoLog); GLB_LOAD(DeleteProgram);
 		GLB_LOAD(UseProgram); GLB_LOAD(GetUniformLocation); GLB_LOAD(Uniform1i); GLB_LOAD(Uniform4fv);
 		GLB_LOAD(GenVertexArrays); GLB_LOAD(DeleteVertexArrays); GLB_LOAD(BindVertexArray);
-		GLB_LOAD(GenBuffers); GLB_LOAD(DeleteBuffers); GLB_LOAD(BindBuffer); GLB_LOAD(BufferData);
+		GLB_LOAD(GenBuffers); GLB_LOAD(DeleteBuffers); GLB_LOAD(BindBuffer); GLB_LOAD(BufferData); GLB_LOAD(BufferSubData);
 		GLB_LOAD(EnableVertexAttribArray); GLB_LOAD(VertexAttribPointer);
 		GLB_LOAD(GenFramebuffers); GLB_LOAD(DeleteFramebuffers); GLB_LOAD(BindFramebuffer);
 		GLB_LOAD(FramebufferTexture2D); GLB_LOAD(FramebufferRenderbuffer);
@@ -793,8 +795,12 @@ struct GloboState {
 	GlbProg prog[P_N];
 
 	// Shared dynamic & plane VAOs/VBOs + Plane FBO
+	static constexpr int kDibRing = 4;
+	static constexpr size_t kDibCap = 16384;
 	GLuint vaoRay = 0, vboRay = 0;
-	GLuint vaoDib = 0, vboDib = 0;
+	GLuint vaoDib[kDibRing] = {}, vboDib[kDibRing] = {};
+	int dibRing = 0;
+	size_t dibOffset = 0;
 	GLuint vaoAv  = 0, vboAv  = 0, iboAv = 0;
 	int nv = 0, ni = 0;
 	GLuint fboAv = 0, rtAv = 0, rbDepth = 0;
@@ -1180,14 +1186,27 @@ static inline void pushVert(Pt p, Col4 c, float u, float v) {
 	g_glb.verts.push_back({ p.x, p.y, p.z, p.w, c.r, c.g, c.b, c.a, u, v });
 }
 static void drawStrip(int progIdx) {
-	if (g_glb.verts.size() >= 3) {
+	const size_t n = g_glb.verts.size();
+	if (n >= 3) {
 		const GlbProg& pr = g_glb.prog[progIdx];
 		g_gl.UseProgram(pr.prog);
 		if (pr.uC >= 0) g_gl.Uniform4fv(pr.uC, progIdx == P_SEL ? 9 : 8, &g_glb.uC[0][0]);
-		g_gl.BindVertexArray(g_glb.vaoDib);
-		g_gl.BindBuffer(GL_ARRAY_BUFFER, g_glb.vboDib);
-		g_gl.BufferData(GL_ARRAY_BUFFER, (ptrdiff_t)(g_glb.verts.size() * sizeof(Vert)), g_glb.verts.data(), GL_STREAM_DRAW);
-		g_gl.DrawArrays(GL_TRIANGLE_STRIP, 0, (GLsizei)g_glb.verts.size());
+		const int slot = g_glb.dibRing;
+		g_gl.BindVertexArray(g_glb.vaoDib[slot]);
+		g_gl.BindBuffer(GL_ARRAY_BUFFER, g_glb.vboDib[slot]);
+		if (g_glb.dibOffset + n <= GloboState::kDibCap) {
+			g_gl.BufferSubData(GL_ARRAY_BUFFER, (ptrdiff_t)(g_glb.dibOffset * sizeof(Vert)),
+			                   (ptrdiff_t)(n * sizeof(Vert)), g_glb.verts.data());
+			g_gl.DrawArrays(GL_TRIANGLE_STRIP, (GLint)g_glb.dibOffset, (GLsizei)n);
+			g_glb.dibOffset += n;
+		} else {
+			// Fallback if a single frame ever exceeds 16384 verts: orphan current slot
+			g_gl.BufferData(GL_ARRAY_BUFFER, (ptrdiff_t)(GloboState::kDibCap * sizeof(Vert)), nullptr, GL_STREAM_DRAW);
+			const size_t drawN = std::min(n, GloboState::kDibCap);
+			g_gl.BufferSubData(GL_ARRAY_BUFFER, 0, (ptrdiff_t)(drawN * sizeof(Vert)), g_glb.verts.data());
+			g_gl.DrawArrays(GL_TRIANGLE_STRIP, 0, (GLsizei)drawN);
+			g_glb.dibOffset = drawN;
+		}
 	}
 	g_glb.verts.clear();
 }
@@ -1237,6 +1256,7 @@ static void drawBandera(int i, float luz, float grande, float c, bool vencido, c
 	const int N = luz > 0.02f ? 18 : 1, F = luz > 0.02f ? 3 : 1;
 	const float pu = 2.0f / 344.0f, pv = 2.0f / 216.0f;
 	for (int f = 0; f < F; ++f) {
+		if (f > 0) g_glb.verts.push_back(g_glb.verts.back()); // degenerate join from prev row
 		for (int n = 0; n <= N; ++n) {
 			for (int j = 0; j < 2; ++j) {
 				float u = -pu + (1.0f + 2.0f * pu) * n / N;
@@ -1247,10 +1267,11 @@ static void drawBandera(int i, float luz, float grande, float c, bool vencido, c
 				V3 p = pie + up * (alto * 0.985f - v * al) + x * (0.002f + u * an) + (up * 0.55f - z * 0.6f) * (sinf(w) * am);
 				float q = (0.92f + 0.13f * s) * br;
 				pushVert(proyecta(k, p), mkCol(q, q, q, ve), (b[0] + u * b[2]) / HW, (b[1] + v * b[3]) / HH);
+				if (f > 0 && n == 0 && j == 0) g_glb.verts.push_back(g_glb.verts.back()); // degenerate join into new row
 			}
 		}
-		drawStrip(P_DIBUJO);
 	}
+	drawStrip(P_DIBUJO);
 	drawQuad3D(pie + up * (alto + 0.004f), k.r * (0.006f + 0.022f * alto), k.u * (0.006f + 0.022f * alto), H_BOLA, mkCol(br, br, br, ve), P_DIBUJO);
 	if (vencido) {
 		float t = 0.040f + 0.14f * alto;
@@ -1403,16 +1424,18 @@ static void selMalla(const Lienzo& l, GLuint tex, float x0, float y0, float x1, 
 	g_gl.ActiveTexture(GL_TEXTURE0 + 4);
 	g_gl.BindTexture(GL_TEXTURE_2D, tex);
 	for (int j = 0; j < N; ++j) {
+		if (j > 0) g_glb.verts.push_back(g_glb.verts.back()); // degenerate join from prev row
 		for (int i = 0; i <= N; ++i) {
 			for (int k = 0; k < 2; ++k) {
 				float u = (float)i / N, v = (float)(j + k) / N;
 				float x = fmezcla(x0, x1, u), y = fmezcla(y0, y1, v);
 				pushVert({ selX(l, espejo ? l.W - x : x, false), selY(l, y, false), 0.5f, 1.0f },
 				         mkCol(r, g, b, a * selFunde(x, y, ancha)), u * u1, v * v1);
+				if (j > 0 && i == 0 && k == 0) g_glb.verts.push_back(g_glb.verts.back()); // degenerate join into new row
 			}
 		}
-		drawStrip(P_DIBUJO);
 	}
+	drawStrip(P_DIBUJO);
 }
 static void selCapa(const Lienzo& l, float x, float y, float e, float px, const float* h,
                     float a, float color = 1.0f, float destello = 0.0f, int mitad = -1) {
@@ -1557,7 +1580,7 @@ static void drawHoneycomb(const Sf2hdGlobo& q, int W, int H) {
 static inline uint8_t azRam8(uint32_t a) { return CpsRamFF ? CpsRamFF[(a & 0xFFFFu) ^ 1u] : 0; }
 static inline uint16_t azRam16(uint32_t a) { return (uint16_t)((azRam8(a) << 8) | azRam8(a + 1)); }
 
-enum { AZ_U = 1, AZ_D = 2, AZ_L = 4, AZ_R = 8, AZ_BOTON = 0x7f0, AZ_PULSA = 2, AZ_CICLO = 5 };
+enum { AZ_U = 1, AZ_D = 2, AZ_L = 4, AZ_R = 8, AZ_BOTON = 0x7f0, AZ_PULSA = 1, AZ_CICLO = 3 };
 struct SfAzar { int gira = 0, libre = 0, calla = 0, cuenta = 0, dir = 0, pausa = 0, antes = 0; };
 static SfAzar g_az[2];
 static const uint8_t AZ_COL[12]  = { 0, 1, 2, 3, 0, 1, 2, 3, 5, 4, 4, 5 };
@@ -1667,14 +1690,17 @@ bool Sf2hdGloboInit() {
 	g_gl.EnableVertexAttribArray(0); g_gl.VertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 28, (void*)0);
 	g_gl.EnableVertexAttribArray(1); g_gl.VertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 28, (void*)16);
 
-	// Dibujo/Honeycomb VAO/VBO (Vert: 10 floats)
-	g_gl.GenVertexArrays(1, &g_glb.vaoDib);
-	g_gl.GenBuffers(1, &g_glb.vboDib);
-	g_gl.BindVertexArray(g_glb.vaoDib);
-	g_gl.BindBuffer(GL_ARRAY_BUFFER, g_glb.vboDib);
-	g_gl.EnableVertexAttribArray(0); g_gl.VertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)0);
-	g_gl.EnableVertexAttribArray(1); g_gl.VertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)16);
-	g_gl.EnableVertexAttribArray(2); g_gl.VertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)32);
+	// Dibujo/Honeycomb 4-slot streaming VAO/VBO ring (Vert: 10 floats, zero per-draw reallocation)
+	g_gl.GenVertexArrays(GloboState::kDibRing, g_glb.vaoDib);
+	g_gl.GenBuffers(GloboState::kDibRing, g_glb.vboDib);
+	for (int i = 0; i < GloboState::kDibRing; ++i) {
+		g_gl.BindVertexArray(g_glb.vaoDib[i]);
+		g_gl.BindBuffer(GL_ARRAY_BUFFER, g_glb.vboDib[i]);
+		g_gl.BufferData(GL_ARRAY_BUFFER, (ptrdiff_t)(GloboState::kDibCap * sizeof(Vert)), nullptr, GL_STREAM_DRAW);
+		g_gl.EnableVertexAttribArray(0); g_gl.VertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)0);
+		g_gl.EnableVertexAttribArray(1); g_gl.VertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)16);
+		g_gl.EnableVertexAttribArray(2); g_gl.VertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)32);
+	}
 
 	// Avion VAO (bound when mesh uploads)
 	g_gl.GenVertexArrays(1, &g_glb.vaoAv);
@@ -1711,8 +1737,8 @@ void Sf2hdGloboShutdown() {
 	}
 	if (g_glb.vaoRay) { g_gl.DeleteVertexArrays(1, &g_glb.vaoRay); g_glb.vaoRay = 0; }
 	if (g_glb.vboRay) { g_gl.DeleteBuffers(1, &g_glb.vboRay); g_glb.vboRay = 0; }
-	if (g_glb.vaoDib) { g_gl.DeleteVertexArrays(1, &g_glb.vaoDib); g_glb.vaoDib = 0; }
-	if (g_glb.vboDib) { g_gl.DeleteBuffers(1, &g_glb.vboDib); g_glb.vboDib = 0; }
+	if (g_glb.vaoDib[0]) { g_gl.DeleteVertexArrays(GloboState::kDibRing, g_glb.vaoDib); memset(g_glb.vaoDib, 0, sizeof(g_glb.vaoDib)); }
+	if (g_glb.vboDib[0]) { g_gl.DeleteBuffers(GloboState::kDibRing, g_glb.vboDib); memset(g_glb.vboDib, 0, sizeof(g_glb.vboDib)); }
 	if (g_glb.vaoAv)  { g_gl.DeleteVertexArrays(1, &g_glb.vaoAv); g_glb.vaoAv = 0; }
 	if (g_glb.rtAv)   { g_gl.DeleteTextures(1, &g_glb.rtAv); g_glb.rtAv = 0; }
 	if (g_glb.rbDepth){ g_gl.DeleteRenderbuffers(1, &g_glb.rbDepth); g_glb.rbDepth = 0; }
@@ -1843,6 +1869,8 @@ bool Sf2hdGloboIsReady() {
 
 bool Sf2hdGloboDraw(const Sf2hdGlobo& q, int x0, int y0, int W, int H, uint32_t uiTex, float uw, float uh) {
 	if (!Sf2hdGloboIsReady() || W < 16 || H < 16) return false;
+	g_glb.dibRing = (g_glb.dibRing + 1) & (GloboState::kDibRing - 1);
+	g_glb.dibOffset = 0;
 
 	Escena& e = g_glb.e;
 	dirige(g_glb.m, g_glb.viaje, q, e);

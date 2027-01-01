@@ -766,3 +766,7 @@ void Sf2MusicNetSave(const void*, int, int) {}
 void Sf2MusicNetLoadBegin(const void*) {}
 void Sf2MusicNetLoadEnd() { managedLoad = false; }
 void Sf2MusicNetFree(const void*) {}
+
+// v1.0.7 3D stage ambient rain / sign sound hooks (Wave 2 OpenGL 3D stages)
+void Sf2hdRainSoundFrame(bool, float) {}
+void Sf2hdSignSound(int, float) {}

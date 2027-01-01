@@ -34,7 +34,7 @@ struct info_t { int tipo, jugador; float edad; };
 struct frame { int nquads = 0; quad quads[MAX_QUADS]; int ndips = 0; dip dips[MAX_DIPS]; int nlights = 0; light lights[MAX_LIGHTS];
 	int ninfo = 0; info_t info[MAX_INFO]; };
 struct est_nivel { double g, r, velo, largo, borde; int hilos; };      // v25h estelas: ganancia, grosor, ganancia extra del velo, largo, borde oscuro, hilos por hebra
-struct notas;
+struct notas; struct huellas;
 struct params { const notas *ap = nullptr; /* v30h: apuntes de estallido (bloqueos y choques) */ int lag = 3; unsigned azules = 0, viejas = 0; /* v30: ver hadouken_rojo */ bool hadouken = true, sonic = true, tiger = true, yoga = true, blanka = true, psycho = true;
 	int flash = 3;      // v26: efecto del Flash Kick: 3 = F, hilos y polvo (elegido por user); 0 apagado, 1 = D solo hilos, 2 = E solo polvo
 	double estelas = 0;      // v25h: fuerza de las estelas de movimiento (1 = normal; 0 = apagadas)

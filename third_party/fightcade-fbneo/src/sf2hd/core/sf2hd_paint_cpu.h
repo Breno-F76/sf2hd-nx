@@ -128,14 +128,14 @@ void compositor::impl::paint(const frame_cmds &list, const paint_target &target)
 		canvas to{ pass.hud ? target.hud : target.hd, pass.aux ? target.aux : nullptr, list.behind ? target.behind : nullptr, pass.alpha };
 		if (pass.hud && target.rows) { for (int y = 0; y < HD_H; ++y) if (target.rows[y]) std::fill(to.hd + std::size_t(y) * HD_W, to.hd + std::size_t(y + 1) * HD_W, pass.clear); std::fill(target.rows, target.rows + HD_H, (unsigned char)0); }
 		else std::fill(to.hd, to.hd + whole, pass.clear);
-		if (to.aux) std::fill(to.aux, to.aux + whole, 0u);      // v24 LUZ: sin material = escenario de la GPU
+		if (to.aux) std::fill(to.aux, to.aux + whole, pass.aux_clear);      // v24 LUZ: sin material = escenario de la GPU
 		if (to.behind && !n) std::fill(to.behind, to.behind + whole, 0u);      // v24q
 		auto touch = [&](int y0, int y1) { if (pass.touch && target.rows && y1 > 0 && y0 < HD_H) std::fill(target.rows + std::max(0, y0), target.rows + std::min(int(HD_H), y1), (unsigned char)1); };
 		for (std::uint32_t k = pass.first; k < pass.first + pass.count; ++k) { const draw_cmd &c = list.cmds[k];
 			// v24i: con el paquete generico (solo luchadores) lo que no es luchador ni efecto solo hace falta marcarlo si tapa a uno ya pintado:
 			// el fondo, que se pinta antes, no escribe aux (ahorra ~6 ms de CPU por cuadro).
 			const unsigned mat = c.kind != CMD_SHADE ? c.mat : unsigned(MAT_UNLIT); const bool dark = mat == MAT_UNLIT || mat == MAT_NONE;
-			const bool aux = to.aux && !(list.skip_unlit && !dirty && dark); bool any = false;
+			const bool aux = to.aux && !((list.skip_unlit || (pass.aux_clear && c.kind == CMD_SHADE)) && !dirty && dark); bool any = false;
 			if (c.kind == CMD_NATIVE) { prof_scope ps(5); touch(c.y * SCALE, (c.y + c.h) * SCALE); paint_native(c, list.pixels.data(), to, aux); any = true; }
 			else if (c.kind == CMD_SHADE) { prof_scope ps(4); touch(c.y, c.y + c.h); if (to.alpha) paint_shade<true>(c, list.alpha.data(), to, aux); else paint_shade<false>(c, list.alpha.data(), to, aux); }
 			else { prof_scope ps(c.owner == OWN_SCENE ? 2 : c.owner == OWN_FIGHTER ? 3 : 4); const cmd_rect *rects = list.rects.data();
@@ -151,7 +151,7 @@ void compositor::impl::paint(const frame_cmds &list, const paint_target &target)
 						paint_image<true, false, false>, paint_image<true, false, true>, paint_image<true, true, false>, paint_image<true, true, true> };
 					any = by_state[(to.alpha ? 4 : 0) | (aux ? 2 : 0) | (behind ? 1 : 0)](c, rects, to, lut ? table : nullptr);
 				} }
-			if (list.skip_unlit && aux && any && !dark) dirty = true;
+			if ((list.skip_unlit || pass.aux_clear) && aux && any && !dark) dirty = true;
 		}
 	}
 }

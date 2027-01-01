@@ -424,6 +424,10 @@ static inline HANDLE FindFirstFileExA(const char* pattern, int, WIN32_FIND_DATAA
 	return (HANDLE)h;
 }
 
+static inline HANDLE FindFirstFileA(const char* pattern, WIN32_FIND_DATAA* fd) {
+	return FindFirstFileExA(pattern, FindExInfoBasic, fd, FindExSearchNameMatch, NULL, 0);
+}
+
 static inline BOOL FindNextFileA(HANDLE handle, WIN32_FIND_DATAA* fd) {
 	if (!handle || handle == INVALID_HANDLE_VALUE || !fd) return FALSE;
 	Sf2FindHandle* h = (Sf2FindHandle*)handle;

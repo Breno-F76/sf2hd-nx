@@ -215,6 +215,11 @@ static void dibujaAvion(Globo* g, float c, int W, int H, IDirect3DSurface9* dest
 	punto(g, q[0], ~0u, 0, 0); punto(g, q[1], ~0u, U, 0); punto(g, q[2], ~0u, 0, V); punto(g, q[3], ~0u, U, V); tira(g, P_COMPONE);
 	const struct { V3 l; float t; D3DCOLOR z; } luz[3] = { { { -0.175f, 0.03f, -0.472f }, 0.045f, col(1, 0.16f, 0.10f, 1) }, { { -0.175f, 0.03f, 0.472f }, 0.045f, col(0.15f, 1, 0.35f, 1) }, { { -0.505f, 0.05f, 0 }, 0.11f, 0 } };      // luces de posicion y destello
 	for (int i = 0; i < 3; ++i) { const float de = fmodf(c, 44.0f), z = 1 - de / 5; if (i == 2 && z <= 0) continue; const V3 l = luz[i].l * T; cuadro(g, a.p + a.f * l.x + a.u * l.y + a.r * l.z, k.r * (luz[i].t * T), k.u * (luz[i].t * T), 0, i == 2 ? col(z, z, z, 1) : luz[i].z, P_LUZ); } }
+}
+#ifdef SF2HD_TEXTURE_WIDTH
+#include "sf2hd_elige_draw.h"		// v30: bustos de VERSUS y cuadricula grande
+#endif
+namespace sfglobo {
 // Pinta la escena y la interfaz en la vista (x0, y0, W, H) del lienzo actual, dentro de BeginScene, y deja el dispositivo como estaba. ui = interfaz premultiplicada de 384x224 px nativos, en la esquina (uw x uh) de la textura.
 static bool pinta(Globo* g, const Sf2hdGlobo& q, int x0, int y0, int W, int H, IDirect3DTexture9* ui, float uw, float uh) {
 	IDirect3DDevice9* D = g->dev; if (W < 16 || H < 16) return false; Escena& e = g->e; dirige(g->m, g->viaje, q, e); g->k = camara(e.b, e.zoom, W, H); const Camara& k = g->k; const Viaje& r = g->viaje; const float c = float(q.frame % 14080u), br = sat(q.light); const bool vuela = e.viaja && r.avion, avi = vuela && r.nace > 0.01f;
@@ -241,13 +246,23 @@ static bool pinta(Globo* g, const Sf2hdGlobo& q, int x0, int y0, int W, int H, I
 		if (q.phase == 0 && q.human[0] && q.human[1]) { if (q.cursor[0] == i || (i == 8 && q.cursor[0] == 9)) r1 = H_1P; if (q.cursor[1] == i || (i == 8 && q.cursor[1] == 9)) r2 = H_2P; }
 		(void)id; bandera(g, i, luz, i == fin ? 0.31f : 0.185f, c, ven && luz < 0.3f, r1, r2); }
 	if (avi) dibujaAvion(g, e.t, W, H, destino, vp, med);
+#ifdef SF2HD_TEXTURE_WIDTH
+	const bool grande = SfSelLista(q); if (grande) { SfSelDibuja(g, q, W, H); sfSelVista[0] = 1; sfSelVista[1] = float(y0); sfSelVista[2] = float(H); }		// v30
+#else
+	const bool grande = false;
+#endif
+	const bool ancha = W * 9 > H * 14; const float pdos[3] = { grande && !ancha ? 0.35f : 0.40f, !grande ? 0.592f : ancha ? 0.558f : 0.575f, grande && !ancha ? 0.052f : 0.056f }, puno[4] = { !grande ? 0.590f : ancha ? 0.556f : 0.572f, !grande ? 0.072f : ancha ? 0.066f : 0.060f, grande ? 0.548f : 0.580f, grande ? 0.086f : 0.092f };		// v30: la cuadricula grande empieza mas arriba
 	// nombre del pais, justo encima de la barra de personajes; con dos jugadores en paises distintos, uno a cada lado
 	{ int a[2] = { -1, -1 }; float f[2] = { 0, 0 }; for (int i = 0; i < 12; ++i) if (e.nombre[i] > 0) { const int p = LUGAR[i].pais; int s = a[0] < 0 || a[0] == p ? 0 : 1; if (e.nombre[i] > f[s] || a[s] < 0) { a[s] = p; f[s] = mayor(f[s], e.nombre[i]); } }
 		const bool dos = q.phase == 0 && q.human[0] && q.human[1] && LUGAR[q.cursor[0]].pais != LUGAR[q.cursor[1]].pais;
-		if (dos) for (int s = 0; s < 2; ++s) { const float x = e.nombre[q.cursor[s]]; plano(g, (s ? 0.40f : -0.40f) * H / W, 0.592f, 0.056f * mezcla(1.35f, 1.0f, rebote(x)), NOMBRE[LUGAR[q.cursor[s]].pais], col(1, 1, 1, sat(x * 1.6f)), W, H); }
-		else { int m = 0; for (int i = 1; i < 12; ++i) if (e.nombre[i] > e.nombre[m]) m = i; const float x = e.nombre[m]; if (x > 0) plano(g, 0, e.viaja ? 0.580f : 0.590f, (e.viaja ? 0.092f : 0.072f) * mezcla(1.5f, 1.0f, rebote(x)), NOMBRE[LUGAR[m].pais], col(1, 1, 1, sat(x * 1.6f)), W, H); } }
+		if (dos) for (int s = 0; s < 2; ++s) { const float x = e.nombre[q.cursor[s]]; plano(g, (s ? pdos[0] : -pdos[0]) * H / W, pdos[1], pdos[2] * mezcla(1.35f, 1.0f, rebote(x)), NOMBRE[LUGAR[q.cursor[s]].pais], col(1, 1, 1, sat(x * 1.6f)), W, H); }
+		else { int m = 0; for (int i = 1; i < 12; ++i) if (e.nombre[i] > e.nombre[m]) m = i; const float x = e.nombre[m]; if (x > 0) plano(g, 0, puno[e.viaja ? 2 : 0], puno[e.viaja ? 3 : 1] * mezcla(1.5f, 1.0f, rebote(x)), NOMBRE[LUGAR[m].pais], col(1, 1, 1, sat(x * 1.6f)), W, H); } }
 	// interfaz del juego: en 16:9 lo de 1P va pegado al borde izquierdo, lo de 2P al derecho y la barra en el centro
-	if (ui) { D->SetTexture(5, ui); D->SetSamplerState(5, D3DSAMP_MIPFILTER, D3DTEXF_NONE); const float bw = H * 4 / 3.0f, mar = mayor(0.0f, W - bw); static const float corte[2][4] = { { 0, 128, 256, 384 }, { 0, 96, 288, 384 } }, fila[3] = { 0, 28, 224 };
+	if (ui && grande) { D->SetTexture(5, ui); D->SetSamplerState(5, D3DSAMP_MIPFILTER, D3DTEXF_NONE); const float bw = H * 4 / 3.0f, mar = mayor(0.0f, W - bw), in = mar > 0 ? uw / 1536 : 0;		// v30: del juego solo queda la fila de arriba: el titulo y, a los lados, PUSH START o INSERT COIN (mas abajo asoman los marcos del mapa viejo)
+		static const float tr[3][3] = { { 0, 128, 16 }, { 128, 256, 22 }, { 256, 384, 16 } };
+		for (int t = 0; t < 3; ++t) { const float a = tr[t][0], b = tr[t][1], dx = mar * t * 0.5f, xa = (dx + a / 384 * bw) / W * 2 - 1, xb = (dx + b / 384 * bw) / W * 2 - 1, yb = 1 - 2 * tr[t][2] / 224, ua = a / 384 * uw + (a > 0 ? in : 0), ub = b / 384 * uw - (b < 384 ? in : 0), vb = tr[t][2] / 224 * uh;
+			const Pt p[4] = { { xa, 1, 0.5f, 1 }, { xb, 1, 0.5f, 1 }, { xa, yb, 0.5f, 1 }, { xb, yb, 0.5f, 1 } }; for (int i = 0; i < 4; ++i) punto(g, p[i], ~0u, i & 1 ? ub : ua, i & 2 ? vb : 0); tira(g, P_COMPONE); } }
+	else if (ui) { D->SetTexture(5, ui); D->SetSamplerState(5, D3DSAMP_MIPFILTER, D3DTEXF_NONE); const float bw = H * 4 / 3.0f, mar = mayor(0.0f, W - bw); static const float corte[2][4] = { { 0, 128, 256, 384 }, { 0, 96, 288, 384 } }, fila[3] = { 0, 28, 224 };
 		for (int f = 0; f < 2; ++f) for (int t = 0; t < 3; ++t) { const float a = corte[f][t], b = corte[f][t + 1], dx = mar * t * 0.5f, xa = (dx + a / 384 * bw) / W * 2 - 1, xb = (dx + b / 384 * bw) / W * 2 - 1, ya2 = 1 - 2 * fila[f] / 224, yb = 1 - 2 * fila[f + 1] / 224; const Pt p[4] = { { xa, ya2, 0.5f, 1 }, { xb, ya2, 0.5f, 1 }, { xa, yb, 0.5f, 1 }, { xb, yb, 0.5f, 1 } };
 			const float in = mar > 0 ? uw / 1536 : 0, ua = a / 384 * uw + (a > 0 ? in : 0), ub = b / 384 * uw - (b < 384 ? in : 0); for (int i = 0; i < 4; ++i) punto(g, p[i], ~0u, i & 1 ? ub : ua, fila[f + (i >> 1)] / 224 * uh); tira(g, P_COMPONE); } }
 	D->SetRenderTarget(0, destino); D->SetDepthStencilSurface(profAnt); g->est->Apply(); D->SetViewport(&antes); destino->Release(); if (profAnt) profAnt->Release(); return true; }
@@ -264,12 +279,12 @@ static void SfGloboRelease()
 }
 static void SfGloboLoad()
 {
-	const Sf2hdGlobo* q = Sf2hdGloboGet(); if (sfGl.st == 4) return;
+	const Sf2hdGlobo* q = Sf2hdGloboGet(); SfSelLoad(sfGl.st == 4 ? NULL : q); if (sfGl.st == 4) return;
 	if (!q || !(q->warm || q->on)) { if (sfGl.st && ++sfGl.idle > 20 && (!sfGl.th || WaitForSingleObject(sfGl.th, 0) != WAIT_TIMEOUT)) SfGloboRelease(); return; }
-	sfGl.idle = 0; if (sfGl.st == 3) return;
+	sfGl.idle = 0; if (sfGl.st == 3) { Sf2hdGloboReady(sfSel.hoja >= 3); return; }		// v30: el globo y la cuadricula grande entran a la vez (sin su hoja, el globo con la barra de siempre)
 	if (sfGl.st == 0) { sfGl.c = new sfglobo::Crudo(); sfGl.st = 1; sfGl.th = (HANDLE)_beginthreadex(NULL, 0, SfGloboThread, NULL, 0, NULL); if (!sfGl.th) { sfGl.c->error = "hilo"; sfGl.st = 4; } else SetThreadPriority(sfGl.th, THREAD_PRIORITY_BELOW_NORMAL); }
 	else if (sfGl.st == 1) { if (WaitForSingleObject(sfGl.th, 0) == WAIT_TIMEOUT) return; DWORD ok = 0; GetExitCodeThread(sfGl.th, &ok); CloseHandle(sfGl.th); sfGl.th = NULL; sfGl.st = ok ? 2 : 4; }
-	else { if (!sfGl.g) sfGl.g = sfglobo::nuevo(pD3DDevice); const int r = sfglobo::sube(sfGl.g, *sfGl.c); if (r > 0) { delete sfGl.c; sfGl.c = NULL; sfGl.st = 3; Sf2hdGloboReady(1); } else if (r < 0) { sfGl.c->error = "la tarjeta no pudo crear los recursos"; sfGl.st = 4; } }
+	else { if (!sfGl.g) sfGl.g = sfglobo::nuevo(pD3DDevice); const int r = sfglobo::sube(sfGl.g, *sfGl.c); if (r > 0) { delete sfGl.c; sfGl.c = NULL; sfGl.st = 3; Sf2hdGloboReady(sfSel.hoja >= 3); } else if (r < 0) { sfGl.c->error = "la tarjeta no pudo crear los recursos"; sfGl.st = 4; } }
 	if (sfGl.st == 4) { SfLitLog(("globo: queda el mapa de siempre: " + sfGl.c->error).c_str()); SfGloboRelease(); }
 }
 // El cuadro vigente es la interfaz de la seleccion con alfa. 0 = no toca, 1 = lista en la tarjeta, -1 = no se puede (sale el cuadro original).

@@ -1,10 +1,11 @@
-// Street Fighter II' Champion Edition HD (SF2HD v1.0.5) — Nintendo Switch Entry Point (Port por Breno)
+// Street Fighter II' Champion Edition HD (SF2HD v1.0.7) — Nintendo Switch Entry Point (Port por Breno)
 #include "switch_audio.h"
 #include "switch_config.h"
 #include "switch_gl.h"
 #include "switch_sf2hd_gpu.h"
 #include "switch_sf2hd_light.h"
 #include "switch_globo.h"
+#include "switch_hud_v107.h"
 #include "switch_ota.h"
 #include "switch_input.h"
 #include "switch_menu.h"
@@ -43,6 +44,9 @@ extern int  Sf2hdToggle();
 extern void Sf2hdSwitchSetGraphics(int hdActors, int hdStage, int lightLevel);
 extern void Sf2hdSwitchSetView(int viewMode);
 extern int  Sf2hdSwitchGetView();
+extern void Sf2hdSkippedFrame();
+extern int  Sf2hdTrainingAsked();
+extern unsigned char* CpsRamFF;
 extern double Sf2hdGetHookMs();
 extern "C" void Sf2hdCoreProfTake(double out[8]);
 extern "C" void Sf2hdCoreSubProfTake(double out[4]);
@@ -92,7 +96,7 @@ static std::string localizeLoadLabel(const std::string& raw) {
 	if (raw.find("sombread") != std::string::npos || raw.find("shader") != std::string::npos || raw.find("luz") != std::string::npos || raw.find("Luz") != std::string::npos)
 		return "Compilando e aquecendo shaders de iluminação da GPU...";
 	if (raw.find("cat") != std::string::npos || raw.find("Cat") != std::string::npos || raw.find("paquete") != std::string::npos)
-		return "Carregando catálogo de arte HD (SF2HD v1.0.6)...";
+		return "Carregando catálogo de arte HD (SF2HD v1.0.7)...";
 	return raw;
 }
 
@@ -154,7 +158,7 @@ int Sf2hdLoadingFrame(float progress, const wchar_t* label, const wchar_t* tag, 
 	// Golden edition subtitle pill right below the logo
 	ImFont* titleFont = static_cast<ImFont*>(g_loadingGl->titleFont());
 	ImFont* smallFont = static_cast<ImFont*>(g_loadingGl->smallFont());
-	const char* badgeTxt = "CHAMPION EDITION HD  ·  v1.0.6  ·  NINTENDO SWITCH";
+	const char* badgeTxt = "CHAMPION EDITION HD  ·  v1.0.7  ·  NINTENDO SWITCH";
 	ImFont* useF = titleFont ? titleFont : ImGui::GetFont();
 	const float badgeSz = titleFont ? 28.0f : 22.0f;
 	bg->AddText(useF, badgeSz, ImVec2(marginX + 4.0f, logoBottomY + 2.0f), IM_COL32(0, 0, 0, 210), badgeTxt);
@@ -212,7 +216,7 @@ int Sf2hdLoadingFrame(float progress, const wchar_t* label, const wchar_t* tag, 
 	} else {
 		ImGui::TextColored(ImVec4(0.75f, 0.78f, 0.84f, 0.90f), "Shaders pré-compilados no boot e salvos no SD (zero engasgos na luta).");
 	}
-	ImGui::TextDisabled("Port Nintendo Switch por Breno  ·  Base SF2HD v1.0.6 por Alex Cruz  ·  Treino por Ulgrot");
+	ImGui::TextDisabled("Port Nintendo Switch por Breno  ·  Base SF2HD v1.0.7 por Alex Cruz  ·  Treino por Ulgrot");
 	if (smallFont) ImGui::PopFont();
 
 	ImGui::End();
@@ -260,7 +264,7 @@ int main(int argc, char** argv) {
 	putenv((char*)"SF2HD_GPU_COMPOSE=1");
 	putenv((char*)"SF2HD_DEBUG_LOG=0");
 
-	printf("=== SF2CE HD Switch v1.0.6 (Port por Breno) ===\n");
+	printf("=== SF2CE HD Switch v1.0.7 (Port por Breno) ===\n");
 	fflush(stdout);
 
 	int screenW = 1280, screenH = 720;
@@ -326,10 +330,11 @@ int main(int argc, char** argv) {
 		putenv(envView);
 		putenv((char*)(cfg.lightLevel > 0 ? "SF2HD_LIGHT_ON=1" : "SF2HD_LIGHT_ON=0"));
 
-		Sf2hdLoadingFrame(0.03f, L"Inicializando compositor OpenGL 4.5...", L"SF2HD v1.0.6", nullptr);
+		Sf2hdLoadingFrame(0.03f, L"Inicializando compositor OpenGL 4.5...", L"SF2HD v1.0.7", nullptr);
 		Sf2hdGpuInit();
 		Sf2hdGloboInit();
-		Sf2hdLoadingFrame(0.08f, L"Carregando ROM arcade (sf2ce.zip)...", L"SF2HD v1.0.6", nullptr);
+		Sf2hdHudV107Init();
+		Sf2hdLoadingFrame(0.08f, L"Carregando ROM arcade (sf2ce.zip)...", L"SF2HD v1.0.7", nullptr);
 
 		romOk = FbneoSwitchInit("roms/sf2ce.zip", 48000);
 		if (!romOk) {
@@ -391,18 +396,42 @@ int main(int argc, char** argv) {
 			Sf2hdGloboTick();
 		}
 		uint64_t tp1 = nowUs();
+		static double speedAccum = 0.0;
 		if (romOk && !menu.isOpen()) {
 			const bool pausedByMode = Sf2hdModesBeforeFrame(inp);
 			if (!pausedByMode) {
-				Sf2hdAzarTick();
-				FbneoSwitchFrame(true);
-				if (!appliedPostInitGfx) {
-					appliedPostInitGfx = true;
-					if (!Sf2hdLitIsReady()) Sf2hdLitInitAll(nullptr);
-					Sf2hdSwitchSetGraphics(cfg.hdActors ? 1 : 0, cfg.hdStage ? 1 : 0, cfg.lightLevel);
-					Sf2hdSwitchSetView(cfg.viewMode);
+				// v1.0.7 Game Speed (100%..150%): only active during Solo/Versus fights & bonus, never in Training/menus
+				static const int kVelPct[6] = { 100, 110, 120, 130, 140, 150 };
+				int velPct = 100;
+				if (cfg.gameSpeed > 0 && cfg.gameSpeed <= 5 && !Sf2hdTrainingAsked() && CpsRamFF) {
+					auto ramB = [](unsigned a) -> unsigned { return CpsRamFF[(a & 0xffffu) ^ 1u]; };
+					auto ramW = [&](unsigned a) -> unsigned { return (ramB(a) << 8) | ramB(a + 1u); };
+					if (!ramB(0xff82d6u) && ramW(0xff8000u) == 2u && ramW(0xff8004u) == 4u && ramW(0xff8008u) >= 8u) {
+						velPct = kVelPct[cfg.gameSpeed];
+					}
 				}
-				Sf2hdModesAfterFrame();
+				int steps = 1;
+				if (velPct > 100) {
+					speedAccum += (double)velPct / 100.0;
+					steps = std::max(1, std::min(3, (int)speedAccum));
+					speedAccum -= (double)steps;
+				} else {
+					speedAccum = 0.0;
+				}
+
+				for (int s = 0; s < steps; ++s) {
+					const bool drawThis = (s == steps - 1);
+					Sf2hdAzarTick();
+					FbneoSwitchFrame(drawThis);
+					if (!drawThis) Sf2hdSkippedFrame();
+					if (drawThis && !appliedPostInitGfx) {
+						appliedPostInitGfx = true;
+						if (!Sf2hdLitIsReady()) Sf2hdLitInitAll(nullptr);
+						Sf2hdSwitchSetGraphics(cfg.hdActors ? 1 : 0, cfg.hdStage ? 1 : 0, cfg.lightLevel);
+						Sf2hdSwitchSetView(cfg.viewMode);
+					}
+					Sf2hdModesAfterFrame();
+				}
 				audio.push(FbneoSwitchSoundBuf(), FbneoSwitchSoundLen(), 48000.0);
 			}
 		}

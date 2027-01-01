@@ -1,12 +1,17 @@
 # Street Fighter II' Champion Edition HD — Nintendo Switch (`sf2hd-nx`)
 
-Port nativo para **Nintendo Switch (Horizon OS / Atmosphère)** do projeto **SF2HD (`v1.0.6`)** (*Street Fighter II' Champion Edition in HD*), desenvolvido por **Breno**.
+Port nativo para **Nintendo Switch (Horizon OS / Atmosphère)** do projeto **SF2HD (`v1.0.7`)** (*Street Fighter II' Champion Edition in HD*), desenvolvido por **Breno**.
 
 > **Aviso Legal:** Este repositório contém **apenas código-fonte e scripts de compilação**. Nenhuma ROM de arcade (`sf2ce.zip`) ou asset gráfico/sonoro protegido por direitos autorais é distribuído aqui.
 
 ---
 
-## Principais Recursos (`v1.0.6`)
+## Principais Recursos (`v1.0.7`)
+
+- **Novo Placar HD + Contador de Combos (`v1.0.7`):** retratos dos lutadores, nomes estilizados, relógio, gemas de rounds, banners animados `ROUND / FINAL ROUND / FIGHT!` com brilho aditivo e placas de `X HIT COMBO` + `DAMAGE` em tempo real (batching OpenGL 4.5 em 1 draw call).
+- **Velocidade da Luta (`100%` a `150%`):** 6 níveis de velocidade (estilo Hyper Fighting) para Modo Arcade e Versus Local sem alterar o tom do áudio nem o ritmo da música MP3.
+- **Globo 3D + Seleção Colmeia Otimizada (`v1.0.7`):** anel de 4 VBOs streaming + batching de malhas de bustos/bandeiras (96→4 draw calls) e seleção aleatória `?` rápida (20 saltos/s).
+- **Seleção de Cenário no Modo Treino (Ulgrot):** atualizada com os scripts `v1.0.7` + todos os 1.248 novos assets HD (incluindo `stage3d/` já empacotado no `romfs:/` para futuras atualizações OTA!).
 
 - **Launcher Estilo PC + Carregamento Sob Demanda:** abre instantaneamente (< 1s) no menu com arte oficial, fontes `Barlow Condensed` e configuração completa antes de carregar a engine.
 - **Pipeline OpenGL 4.5 em Hardware (`switch-mesa` / `EGL`):**
@@ -52,7 +57,7 @@ python build_switch.py
 Saída: `build_nx/switch/sf2hd/sf2hd.nro` e `build_nx/sf2hd.elf`.
 
 ### Empacotar `.NSZ` nativo com `romfs:/` (Opcional)
-Requer `hacbrewpack`, `nsz` (`nicoboss/nsz`), `prod.keys`, assets oficiais da `v1.0.6` e sua própria ROM `sf2ce.zip`:
+Requer `hacbrewpack`, `nsz` (`nicoboss/nsz`), `prod.keys`, assets oficiais da `v1.0.7` e sua própria ROM `sf2ce.zip`:
 ```bash
 python scripts/package_nsz.py
 ```

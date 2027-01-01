@@ -3,6 +3,7 @@
 #include "switch_sf2hd_gpu.h"
 #include "switch_sf2hd_light.h"
 #include "switch_globo.h"
+#include "switch_hud_v107.h"
 #include "switch_vfs.h"
 #include "sf2hd_globo.h"
 
@@ -451,6 +452,7 @@ void SwitchGL::resize(int width, int height) {
 
 void SwitchGL::shutdown() {
 	if (!m_impl) return;
+	Sf2hdHudV107Shutdown();
 	if (m_impl->imguiReady) {
 		ImGui_ImplOpenGL3_Shutdown();
 		ImGui::DestroyContext();
@@ -569,9 +571,12 @@ void SwitchGL::drawGame(const uint32_t* hdFrame, int hdW, int hdH,
 		Sf2hdReportPresented(1);
 
 		float x0 = bx0, y0 = by0, x1 = bx1, y1 = by1;
+		int vL = (int)std::lround(bx0), vT = (int)std::lround(by0);
+		int vR = (int)std::lround(bx1), vB = (int)std::lround(by1);
 		const bool clip = Sf2hdWideView() != 0;
 		if (!clip && opt.wideFillMenus) {
 			x0 = 0.0f; y0 = 0.0f; x1 = (float)m_w; y1 = (float)m_h;
+			vL = 0; vT = 0; vR = m_w; vB = m_h;
 		}
 		if (clip) {
 			float vw = (float)m_w, vh = vw * (9.0f / 16.0f);
@@ -597,6 +602,7 @@ void SwitchGL::drawGame(const uint32_t* hdFrame, int hdW, int hdH,
 			int ct = std::max(0, (int)std::lround(by0 + (vy - by0) * t));
 			int cr = std::min(m_w, (int)std::lround(bx1 + (vx + vw - bx1) * t));
 			int cb = std::min(m_h, (int)std::lround(by1 + (vy + vh - by1) * t));
+			vL = cl; vT = ct; vR = cr; vB = cb;
 			gl.Enable(GL_SCISSOR_TEST);
 			gl.Scissor(cl, m_h - cb, std::max(0, cr - cl), std::max(0, cb - ct));
 		}
@@ -651,6 +657,9 @@ void SwitchGL::drawGame(const uint32_t* hdFrame, int hdW, int hdH,
 				gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 			}
 		}
+
+		// v1.0.7 HD Scoreboard + Fighter Portraits + Plated Combo Counter + ROUND/FIGHT banners
+		Sf2hdHudV107Draw(bx0, by0, bx1, by1, vL, vT, vR, vB, m_w, m_h);
 	} else if (nativeFrame && natW > 0 && natH > 0) {
 		Sf2hdReportPresented(0);
 		gl.ActiveTexture(GL_TEXTURE0);

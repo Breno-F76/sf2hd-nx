@@ -11,6 +11,7 @@
 #include <set>
 #include "sf2hd_light.h"      // v24 LUZ
 #include "sf2hd_store.h"      // v25y FASE 3
+#include "sf2hd_stage3d.h"
 #include "sf2hd_gpu_list.h"      // v25y FASE 4
 
 namespace sf2hd {
@@ -68,6 +69,7 @@ struct frame_source {
 	void *user = nullptr;
 	const obj_entry *objs = nullptr;
 	int obj_count = 0;
+	const unsigned char *obj_hide = nullptr;      // MARCADOR NUEVO: entradas (256) que no se dibujan porque su texto lo pinta el marcador; nullptr = ninguna
 	const std::uint16_t *palette_raw = nullptr;   // 0xC00 palabras, indice logico pagina*0x200 + fila*16 + pen
 	std::uint32_t palette_valid_pages = 0;        // bit n = pagina n vigente en este cuadro
 	int layer_order[4] = { -1, -1, -1, -1 };      // de abajo hacia arriba; 0 = OBJ, 1..3 = scroll, -1 = omitida
@@ -76,6 +78,7 @@ struct frame_source {
 	const std::uint32_t *native_argb = nullptr;   // framebuffer original del cuadro (para autoverificacion)
 	std::uint8_t (*ram8)(void *user, std::uint32_t address) = nullptr;   // RAM principal 68k, solo lectura
 	unsigned proy_azules = 0, proy_viejas = 0;   // v30: apuntes del anfitrion sobre las 8 ranuras de proyectil (ver hadouken_rojo en sf2hd_fx.h); solo color del estallido
+	const fx::huellas *pies = nullptr;       // v31: donde pisa cada jugador, cuadro a cuadro (salpicaduras en los charcos de un escenario en 3D)
 	const fx::notas *proy_notas = nullptr;   // v30h: apuntes de estallido (proyectiles bloqueados o que chocan)
 	bool (*render_plane)(void *user, int kind, int a, int b, std::uint32_t *argb_384x224) = nullptr;
 	// Opcional (rendimiento): igual que render_plane pero solo se garantiza el contenido del rectangulo
@@ -103,9 +106,12 @@ struct frame_source {
 	// y lit_packet. nullptr = comportamiento anterior. Solo presentacion, sin estado.
 	std::uint32_t *lit_aux = nullptr;
 	light_packet *lit_packet = nullptr;
+	const light_config *plano = nullptr;      // v31 modo 2D: cuadro sin luz; de aqui salen las variantes de los estallidos y sus particulas
+	light_packet *plano_out = nullptr;      // sus particulas, si las hay (solo fx y sus datos; nunca luces)
 	// v24q: color del escenario debajo de lo que no es escenario (luchadores, efectos, sombras, textos), para el reflejo planar.
 	// 0 = no tapado en este cuadro. Lo usa solo el paquete de luz con "reflejo_planar"; nullptr = no se escribe.
 	std::uint32_t *lit_behind = nullptr;
+	const stage3d_config *stage3d = nullptr; stage3d_frame *stage3d_out = nullptr; float stage3d_time = 0; std::uint64_t stage3d_off = 0, stage3d_put = 0;      /* "auto": condiciones que decide la RAM: si hay alguna de off, se quitan todas y quedan las de put */       // v31: escenario en 3D listo en la tarjeta (nullptr = ninguno) y lo que hay que pintar en este cuadro
 	gpu_mode gpu = GPU_OFF;      // v25y FASE 4: quien pinta este cuadro (sf2hd_gpu_list.h). Con GPU_SHOW y result.on_gpu los lienzos de aqui no se tocan
 };
 
@@ -249,6 +255,10 @@ public:
 	unsigned light_want_chars() const;               // personajes de la pelea vigente (normal y alterno); todos con carga completa
 	bool light_want_scene(const std::string &scene) const;      // la escena es la del escenario de la pelea vigente
 	void drop_override(const std::string &key);      // suelta la sustitucion ya convertida de esa textura (el adaptador libera la suya)
+	// v31: el dibujo 2D de esa escena no hace falta (mode 1: se esta preparando el 3D; 2: ya se puede pintar; 0: como siempre). keep: OBJ que se siguen usando.
+	bool set_stage3d_scene(const std::string &scene, const std::vector<std::string> &keep, int mode);
+	bool stage3d_covered(const std::string &scene, const std::vector<std::string> &keep, std::set<std::string> &out) const;      // v31 modo 3D: rutas (light_key) del dibujo 2D que esa malla sustituye; false = ese escenario aun no esta registrado
+	void keep_both(bool on); int both_missing() const;      // v31: al pasar a 2D, el dibujo se carga mientras se sigue viendo la malla
 	void set_light_substitutes(const std::set<std::string> &keys, const std::set<std::string> &have);      // v24p: escena sustituida con la luz encendida (su original no se carga) / su sustitucion ya en memoria
 	// v25g: dibujos sustituidos (texturas que ningun dibujo vigente usa; no se cargan). Claves light_key de las de esos personajes: sus
 	// mapas de luz tampoco hacen falta. Solo politica de cache.

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
+#include "sf2hd_agua.h"
 
 namespace sf2hd {
 
@@ -46,6 +47,7 @@ struct draw_cmd {
 	bool partial = false;         // sus rectangulos salen de una silueta (plano original, recorte, mapa de propiedad), no de una caja
 	// Color, en este orden: gris (desat 0..255), brillo CPS1 (level 0..15, 15 = tal cual), Niveles del fondo (levels) y zona de sombra (zone/256).
 	// Los tres ultimos actuan por canal y por separado: juntos son UNA tabla de 256.
+	bool rest = false;            // v31: OBJ que se queda sobre el escenario 3D en su segundo round: lleva el color de esa hora (solo el pintor de la tarjeta)
 	std::uint8_t desat = 0, level = 15; bool levels = false; std::uint16_t zone = 256;
 	// Luz (solo si la pasada lleva aux): material y mapa de normales/profundidad (nullptr = plano).
 	std::uint8_t mat = 0;
@@ -62,6 +64,7 @@ struct cmd_pass {
 	std::uint32_t first = 0, count = 0;      // tramo de frame_cmds::cmds
 	std::uint32_t clear = 0;                 // color con el que empieza el lienzo
 	bool alpha = false;                      // el lienzo lleva alfa premultiplicado (luz encendida, o marcador)
+	std::uint32_t aux_clear = 0;             // v31: material con el que empieza aux (escenario en 3D: el fondo ya esta puesto)
 	bool aux = false;                        // escribe material y normales
 	bool hud = false;                        // va al lienzo del marcador (limpieza por filas)
 	bool touch = false;                      // anota las filas pintadas
@@ -75,8 +78,9 @@ struct frame_cmds {
 	const std::uint8_t *levels = nullptr;    // tabla de 256 de los Niveles del fondo (nullptr = sin niveles)
 	bool behind = false;                     // guarda en el lienzo behind el escenario que se tapa (reflejo planar)
 	bool skip_unlit = false;                 // paquete de luz generico: lo que no es luchador ni efecto solo escribe aux despues del primero que si lo es
+	std::vector<agua_cmd> aguas; bool silueta = false;      // v31 modo 2D: agua animada, y si alguna estela pasa por detras de un luchador
 	std::vector<std::shared_ptr<const texture>> keep;      // dibujos tenidos que usa la lista: la cache puede soltarlos en este mismo cuadro
-	void reset() { cmds.clear(); rects.clear(); pixels.clear(); alpha.clear(); keep.clear(); passes = 0; pass[0] = pass[1] = cmd_pass(); levels = nullptr; behind = skip_unlit = false; }
+	void reset() { cmds.clear(); rects.clear(); pixels.clear(); alpha.clear(); keep.clear(); aguas.clear(); silueta = false; passes = 0; pass[0] = pass[1] = cmd_pass(); levels = nullptr; behind = skip_unlit = false; }
 };
 
 // Lienzos del pintor del procesador.

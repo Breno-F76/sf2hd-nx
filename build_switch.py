@@ -204,6 +204,7 @@ SOURCES = [
     SW / "switch_sf2hd_gpu.cpp",
     SW / "switch_sf2hd_light.cpp",
     SW / "switch_globo.cpp",
+    SW / "switch_hud_v107.cpp",
     SW / "switch_config.cpp",
     SW / "switch_modes.cpp",
     SW / "switch_menu.cpp",
@@ -306,7 +307,7 @@ def main():
         sys.exit(1)
 
     print(f"[NACP] {nacp.name} ...")
-    r = subprocess.run([str(NACPTOOL), "--create", "Street Fighter II' CE HD", "Breno", "1.0.6", str(nacp)],
+    r = subprocess.run([str(NACPTOOL), "--create", "Street Fighter II' CE HD", "Breno", "1.0.7", str(nacp)],
                        capture_output=True, text=True, env=env)
     if r.returncode != 0:
         print(f"[NACP FAIL]\n{r.stdout}\n{r.stderr}", file=sys.stderr)

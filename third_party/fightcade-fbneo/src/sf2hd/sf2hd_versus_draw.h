@@ -3,6 +3,7 @@
 #include "sf2hd_versus_ui.h"
 struct SfVsUi { IDirect3DTexture9* mini[12]; int w[12], h[12]; bool tried[12]; ID3DXFont *title, *big, *name, *hint; int fontH; IDirect3DStateBlock9* st; };
 static SfVsUi sfVs = {};
+static float sfSelVista[3] = {};		// v30: la seleccion con bustos se ve en este cuadro, y el borde de arriba y el alto de su imagen (lo pone sf2hd_globo_draw.h)
 static void SfVsDropMinis() { for (int i = 0; i < 12; ++i) { RELEASE(sfVs.mini[i]) sfVs.tried[i] = false; } }
 static void SfVsRelease() { SfVsDropMinis(); RELEASE(sfVs.title) RELEASE(sfVs.big) RELEASE(sfVs.name) RELEASE(sfVs.hint) RELEASE(sfVs.st) sfVs.fontH = 0; }
 static D3DCOLOR SfVsCol(float a, int r, int g, int b) { return D3DCOLOR_ARGB(int(a < 0 ? 0 : a > 1 ? 255 : a * 255), r, g, b); }
@@ -60,8 +61,8 @@ static void SfVsDraw()
 	pD3DDevice->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR); pD3DDevice->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
 	pD3DDevice->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP); pD3DDevice->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
 	const float u = H / 1080.0f, vw = min(float(W), H * 16.0f / 9.0f), cx = W * 0.5f; const unsigned now = GetTickCount();
-	if (!ui->stageOpen) {		// seleccion de personaje: solo el contador, en la franja libre bajo los retratos pequenos
-		const float gh = min(float(H), W * 0.75f), y1 = (H + gh) * 0.5f - gh * 0.008f, h = gh * 0.052f, y = y1 - h, w = SfVsScore(sfVs.name, ui, 0, y, y1, 1, false), x = cx - w / 2;
+	if (!ui->stageOpen) {		// seleccion de personaje: solo el contador, en la franja libre bajo los retratos pequenos (v30: con la cuadricula grande, bajo el titulo)
+		const float gh = min(float(H), W * 0.75f), h = gh * 0.052f, y1 = sfSelVista[0] ? sfSelVista[1] + sfSelVista[2] * 0.092f + h : (H + gh) * 0.5f - gh * 0.008f, y = y1 - h, w = SfVsScore(sfVs.name, ui, 0, y, y1, 1, false), x = cx - w / 2;
 		SfVsBox(x - h * 0.45f, y, x + w + h * 0.45f, y1, VS_TINTA(0.72f), VS_TINTA(0.72f));
 		SfVsScore(sfVs.name, ui, x, y, y1, 1, true);
 		sfVs.st->Apply(); return;

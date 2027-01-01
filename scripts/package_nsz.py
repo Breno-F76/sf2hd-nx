@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package Street Fighter II' CE HD (SF2HD v1.0.6) into a native Nintendo Switch .NSP / .NSZ
+"""Package Street Fighter II' CE HD (SF2HD v1.0.7) into a native Nintendo Switch .NSP / .NSZ
 using elf2nso + npdmtool + hacbrewpack + nsz (nicoboss/nsz) with native romfs:/!
 """
 import os
@@ -33,7 +33,7 @@ PROD_KEYS = Path(os.environ.get(
 TITLE_ID = "055f2ce010600000"
 TITLE_NAME = "Street Fighter II' CE HD"
 TITLE_PUB = "Breno"
-VERSION = "1.0.6"
+VERSION = "1.0.7"
 
 
 def link_or_copy(src: Path, dst: Path):
@@ -80,7 +80,7 @@ def main():
     nacp = BUILD_NX / "sf2hd.nacp"
     nro = BUILD_NX / "switch/sf2hd/sf2hd.nro"
     icon = ROOT / "assets/sf2hd_icon_256.jpg"
-    sf2hd_assets = ROOT / "sf2hd_v1.0.6/SF2HD/sf2hd"
+    sf2hd_assets = ROOT / "sf2hd_v1.0.7/SF2HD/sf2hd"
     overrides_dir = ROOT / "assets/overrides"
     rom_zip = ROOT / "downloads/sf2ce.zip"
     npdm_json = ROOT / "scripts/sf2hd_npdm.json"

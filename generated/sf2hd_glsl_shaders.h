@@ -255,6 +255,7 @@ layout(location = 0) out vec4 FragColor0;
 #define sSunSrc sL3S       
 
 #define BLA (cY0.x > 0.0 && cY4.w < 1.5)      
+#define AMAN (cY0.x != 0.0 && cY4.w < 1.5)      
 #define KEN (cY0.x > 0.0 && cY4.w > 2.5)      
 #define HON (cY0.x > 0.0 && cY4.w >= 1.5 && cY4.w < 2.5)      
 const vec2 FG_SZ = vec2(2048, 1024);
@@ -353,11 +354,11 @@ vec3 shade_fighter(vec2 h, vec4 fg, vec4 ax, float mat) {
 	E = steady_zone(Nd, zs, zl) / max(steady(vec3(0, 0, 1)), 0.05);      
 	float r = rim_side(h, mat, N, cMain.xyz, 3.2) * cMainC.w * (1.0 - cZ0.w * zs);
 	E += r * 2.0 * cRimC.rgb; spec = r * 0.5 * cRimC.rgb; }
-	if (!BLA) E = top_fill(E, Nd);      
+	if (!AMAN) E = top_fill(E, Nd); E *= 1.0 + vec3(cA.w, cAmb.w, cRimC.w);      
 	float rb = rim_side(h, mat, N, reb_dir(zl), 3.2) * cZ3.w * zs; E += rb * cZ4.rgb; spec += rb * 0.25 * cZ4.rgb;
-	 if (BLA || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, BLA ? cMain.xyz : reb_dir(zl), BLA ? cZ7.w : FILO_W); vec2 e;      
-		if (BLA) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2)) * zs;
-		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !BLA ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
+	 if (AMAN || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, AMAN ? cMain.xyz : reb_dir(zl), AMAN ? cZ7.w : FILO_W); vec2 e;      
+		if (AMAN) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2 * cZ0.z)) * zs;
+		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !AMAN ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
 	vec3 Ep = vec3(0.0);      
 	 for (int i = 0; i < nl; ++i) {
 		bool st = i < ns;
@@ -735,7 +736,7 @@ vec4 main_ps(vec2 vpos) {
 	int nl = int(cA.x); int ns = int(cMisc.y);
 	if ((mat == 2.0 || mat == 3.0) && fg.a > 0.0 && ax.b >= 0.5 / 255.0) {
 		o = srgb(shade_fighter(h, fg, ax, mat)) * fg.a;
-	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
+	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && cR0.x < 1.5 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
 		
 		
 		
@@ -1018,6 +1019,7 @@ layout(location = 0) out vec4 FragColor0;
 #define sSunSrc sL3S       
 
 #define BLA false      
+#define AMAN false      
 #define KEN false      
 #define HON false      
 const vec2 FG_SZ = vec2(2048, 1024);
@@ -1114,11 +1116,11 @@ vec3 shade_fighter(vec2 h, vec4 fg, vec4 ax, float mat) {
 	E = steady_zone(Nd, zs, zl) / max(steady(vec3(0, 0, 1)), 0.05);      
 	float r = rim_side(h, mat, N, cMain.xyz, 3.2) * cMainC.w * (1.0 - cZ0.w * zs);
 	E += r * 2.0 * cRimC.rgb; spec = r * 0.5 * cRimC.rgb; }
-	if (!BLA) E = top_fill(E, Nd);      
+	if (!AMAN) E = top_fill(E, Nd); E *= 1.0 + vec3(cA.w, cAmb.w, cRimC.w);      
 	float rb = rim_side(h, mat, N, reb_dir(zl), 3.2) * cZ3.w * zs; E += rb * cZ4.rgb; spec += rb * 0.25 * cZ4.rgb;
-	 if (BLA || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, BLA ? cMain.xyz : reb_dir(zl), BLA ? cZ7.w : FILO_W); vec2 e;      
-		if (BLA) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2)) * zs;
-		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !BLA ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
+	 if (AMAN || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, AMAN ? cMain.xyz : reb_dir(zl), AMAN ? cZ7.w : FILO_W); vec2 e;      
+		if (AMAN) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2 * cZ0.z)) * zs;
+		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !AMAN ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
 	vec3 Ep = vec3(0.0);      
 	 for (int i = 0; i < nl; ++i) {
 		bool st = i < ns;
@@ -1496,7 +1498,7 @@ vec4 main_ps(vec2 vpos) {
 	int nl = int(cA.x); int ns = int(cMisc.y);
 	if ((mat == 2.0 || mat == 3.0) && fg.a > 0.0 && ax.b >= 0.5 / 255.0) {
 		o = srgb(shade_fighter(h, fg, ax, mat)) * fg.a;
-	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
+	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && cR0.x < 1.5 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
 		
 		
 		
@@ -1778,6 +1780,7 @@ layout(location = 0) out vec4 FragColor0;
 #define sSunSrc sL3S       
 
 #define BLA false      
+#define AMAN false      
 #define KEN false      
 #define HON true      
 const vec2 FG_SZ = vec2(2048, 1024);
@@ -1874,11 +1877,11 @@ vec3 shade_fighter(vec2 h, vec4 fg, vec4 ax, float mat) {
 	E = steady_zone(Nd, zs, zl) / max(steady(vec3(0, 0, 1)), 0.05);      
 	float r = rim_side(h, mat, N, cMain.xyz, 3.2) * cMainC.w * (1.0 - cZ0.w * zs);
 	E += r * 2.0 * cRimC.rgb; spec = r * 0.5 * cRimC.rgb; }
-	if (!BLA) E = top_fill(E, Nd);      
+	if (!AMAN) E = top_fill(E, Nd); E *= 1.0 + vec3(cA.w, cAmb.w, cRimC.w);      
 	float rb = rim_side(h, mat, N, reb_dir(zl), 3.2) * cZ3.w * zs; E += rb * cZ4.rgb; spec += rb * 0.25 * cZ4.rgb;
-	 if (BLA || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, BLA ? cMain.xyz : reb_dir(zl), BLA ? cZ7.w : FILO_W); vec2 e;      
-		if (BLA) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2)) * zs;
-		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !BLA ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
+	 if (AMAN || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, AMAN ? cMain.xyz : reb_dir(zl), AMAN ? cZ7.w : FILO_W); vec2 e;      
+		if (AMAN) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2 * cZ0.z)) * zs;
+		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !AMAN ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
 	vec3 Ep = vec3(0.0);      
 	 for (int i = 0; i < nl; ++i) {
 		bool st = i < ns;
@@ -2257,7 +2260,7 @@ vec4 main_ps(vec2 vpos) {
 	int nl = int(cA.x); int ns = int(cMisc.y);
 	if ((mat == 2.0 || mat == 3.0) && fg.a > 0.0 && ax.b >= 0.5 / 255.0) {
 		o = srgb(shade_fighter(h, fg, ax, mat)) * fg.a;
-	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
+	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && cR0.x < 1.5 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
 		
 		
 		
@@ -2539,6 +2542,7 @@ layout(location = 0) out vec4 FragColor0;
 #define sSunSrc sL3S       
 
 #define BLA true      
+#define AMAN true      
 #define KEN false      
 #define HON false      
 const vec2 FG_SZ = vec2(2048, 1024);
@@ -2635,11 +2639,11 @@ vec3 shade_fighter(vec2 h, vec4 fg, vec4 ax, float mat) {
 	E = steady_zone(Nd, zs, zl) / max(steady(vec3(0, 0, 1)), 0.05);      
 	float r = rim_side(h, mat, N, cMain.xyz, 3.2) * cMainC.w * (1.0 - cZ0.w * zs);
 	E += r * 2.0 * cRimC.rgb; spec = r * 0.5 * cRimC.rgb; }
-	if (!BLA) E = top_fill(E, Nd);      
+	if (!AMAN) E = top_fill(E, Nd); E *= 1.0 + vec3(cA.w, cAmb.w, cRimC.w);      
 	float rb = rim_side(h, mat, N, reb_dir(zl), 3.2) * cZ3.w * zs; E += rb * cZ4.rgb; spec += rb * 0.25 * cZ4.rgb;
-	 if (BLA || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, BLA ? cMain.xyz : reb_dir(zl), BLA ? cZ7.w : FILO_W); vec2 e;      
-		if (BLA) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2)) * zs;
-		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !BLA ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
+	 if (AMAN || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, AMAN ? cMain.xyz : reb_dir(zl), AMAN ? cZ7.w : FILO_W); vec2 e;      
+		if (AMAN) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2 * cZ0.z)) * zs;
+		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !AMAN ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
 	vec3 Ep = vec3(0.0);      
 	 for (int i = 0; i < nl; ++i) {
 		bool st = i < ns;
@@ -3017,7 +3021,7 @@ vec4 main_ps(vec2 vpos) {
 	int nl = int(cA.x); int ns = int(cMisc.y);
 	if ((mat == 2.0 || mat == 3.0) && fg.a > 0.0 && ax.b >= 0.5 / 255.0) {
 		o = srgb(shade_fighter(h, fg, ax, mat)) * fg.a;
-	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
+	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && cR0.x < 1.5 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
 		
 		
 		
@@ -3299,6 +3303,7 @@ layout(location = 0) out vec4 FragColor0;
 #define sSunSrc sL3S       
 
 #define BLA false      
+#define AMAN false      
 #define KEN true      
 #define HON false      
 const vec2 FG_SZ = vec2(2048, 1024);
@@ -3395,11 +3400,11 @@ vec3 shade_fighter(vec2 h, vec4 fg, vec4 ax, float mat) {
 	E = steady_zone(Nd, zs, zl) / max(steady(vec3(0, 0, 1)), 0.05);      
 	float r = rim_side(h, mat, N, cMain.xyz, 3.2) * cMainC.w * (1.0 - cZ0.w * zs);
 	E += r * 2.0 * cRimC.rgb; spec = r * 0.5 * cRimC.rgb; }
-	if (!BLA) E = top_fill(E, Nd);      
+	if (!AMAN) E = top_fill(E, Nd); E *= 1.0 + vec3(cA.w, cAmb.w, cRimC.w);      
 	float rb = rim_side(h, mat, N, reb_dir(zl), 3.2) * cZ3.w * zs; E += rb * cZ4.rgb; spec += rb * 0.25 * cZ4.rgb;
-	 if (BLA || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, BLA ? cMain.xyz : reb_dir(zl), BLA ? cZ7.w : FILO_W); vec2 e;      
-		if (BLA) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2)) * zs;
-		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !BLA ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
+	 if (AMAN || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, AMAN ? cMain.xyz : reb_dir(zl), AMAN ? cZ7.w : FILO_W); vec2 e;      
+		if (AMAN) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2 * cZ0.z)) * zs;
+		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !AMAN ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
 	vec3 Ep = vec3(0.0);      
 	 for (int i = 0; i < nl; ++i) {
 		bool st = i < ns;
@@ -3777,7 +3782,7 @@ vec4 main_ps(vec2 vpos) {
 	int nl = int(cA.x); int ns = int(cMisc.y);
 	if ((mat == 2.0 || mat == 3.0) && fg.a > 0.0 && ax.b >= 0.5 / 255.0) {
 		o = srgb(shade_fighter(h, fg, ax, mat)) * fg.a;
-	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
+	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && cR0.x < 1.5 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
 		
 		
 		
@@ -4059,6 +4064,7 @@ layout(location = 0) out vec4 FragColor0;
 #define sSunSrc sL3S       
 
 #define BLA false      
+#define AMAN false      
 #define KEN false      
 #define HON false      
 const vec2 FG_SZ = vec2(2048, 1024);
@@ -4155,11 +4161,11 @@ vec3 shade_fighter(vec2 h, vec4 fg, vec4 ax, float mat) {
 	E = steady_zone(Nd, zs, zl) / max(steady(vec3(0, 0, 1)), 0.05);      
 	float r = rim_side(h, mat, N, cMain.xyz, 3.2) * cMainC.w * (1.0 - cZ0.w * zs);
 	E += r * 2.0 * cRimC.rgb; spec = r * 0.5 * cRimC.rgb; }
-	if (!BLA) E = top_fill(E, Nd);      
+	if (!AMAN) E = top_fill(E, Nd); E *= 1.0 + vec3(cA.w, cAmb.w, cRimC.w);      
 	float rb = rim_side(h, mat, N, reb_dir(zl), 3.2) * cZ3.w * zs; E += rb * cZ4.rgb; spec += rb * 0.25 * cZ4.rgb;
-	 if (BLA || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, BLA ? cMain.xyz : reb_dir(zl), BLA ? cZ7.w : FILO_W); vec2 e;      
-		if (BLA) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2)) * zs;
-		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !BLA ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
+	 if (AMAN || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, AMAN ? cMain.xyz : reb_dir(zl), AMAN ? cZ7.w : FILO_W); vec2 e;      
+		if (AMAN) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2 * cZ0.z)) * zs;
+		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !AMAN ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
 	vec3 Ep = vec3(0.0);      
 	 for (int i = 0; i < nl; ++i) {
 		bool st = i < ns;
@@ -4537,7 +4543,7 @@ vec4 main_ps(vec2 vpos) {
 	int nl = int(cA.x); int ns = int(cMisc.y);
 	if ((mat == 2.0 || mat == 3.0) && fg.a > 0.0 && ax.b >= 0.5 / 255.0) {
 		o = srgb(shade_fighter(h, fg, ax, mat)) * fg.a;
-	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
+	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && cR0.x < 1.5 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
 		
 		
 		
@@ -4819,6 +4825,7 @@ layout(location = 0) out vec4 FragColor0;
 #define sSunSrc sL3S       
 
 #define BLA (cY0.x > 0.0 && cY4.w < 1.5)      
+#define AMAN (cY0.x != 0.0 && cY4.w < 1.5)      
 #define KEN (cY0.x > 0.0 && cY4.w > 2.5)      
 #define HON (cY0.x > 0.0 && cY4.w >= 1.5 && cY4.w < 2.5)      
 const vec2 FG_SZ = vec2(2048, 1024);
@@ -4917,11 +4924,11 @@ vec3 shade_fighter(vec2 h, vec4 fg, vec4 ax, float mat) {
 	E = steady_zone(Nd, zs, zl) / max(steady(vec3(0, 0, 1)), 0.05);      
 	float r = rim_side(h, mat, N, cMain.xyz, 3.2) * cMainC.w * (1.0 - cZ0.w * zs);
 	E += r * 2.0 * cRimC.rgb; spec = r * 0.5 * cRimC.rgb; }
-	if (!BLA) E = top_fill(E, Nd);      
+	if (!AMAN) E = top_fill(E, Nd); E *= 1.0 + vec3(cA.w, cAmb.w, cRimC.w);      
 	float rb = rim_side(h, mat, N, reb_dir(zl), 3.2) * cZ3.w * zs; E += rb * cZ4.rgb; spec += rb * 0.25 * cZ4.rgb;
-	 if (BLA || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, BLA ? cMain.xyz : reb_dir(zl), BLA ? cZ7.w : FILO_W); vec2 e;      
-		if (BLA) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2)) * zs;
-		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !BLA ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
+	 if (AMAN || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, AMAN ? cMain.xyz : reb_dir(zl), AMAN ? cZ7.w : FILO_W); vec2 e;      
+		if (AMAN) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2 * cZ0.z)) * zs;
+		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !AMAN ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
 	vec3 Ep = vec3(0.0);      
 	 for (int i = 0; i < nl; ++i) {
 		bool st = i < ns;
@@ -5299,7 +5306,7 @@ vec4 main_ps(vec2 vpos) {
 	int nl = int(cA.x); int ns = int(cMisc.y);
 	if ((mat == 2.0 || mat == 3.0) && fg.a > 0.0 && ax.b >= 0.5 / 255.0) {
 		o = srgb(shade_fighter(h, fg, ax, mat)) * fg.a;
-	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
+	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && cR0.x < 1.5 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
 		
 		
 		
@@ -5583,6 +5590,7 @@ layout(location = 1) out vec4 FragColor1;
 #define sSunSrc sL3S       
 
 #define BLA (cY0.x > 0.0 && cY4.w < 1.5)      
+#define AMAN (cY0.x != 0.0 && cY4.w < 1.5)      
 #define KEN (cY0.x > 0.0 && cY4.w > 2.5)      
 #define HON (cY0.x > 0.0 && cY4.w >= 1.5 && cY4.w < 2.5)      
 const vec2 FG_SZ = vec2(2048, 1024);
@@ -5681,11 +5689,11 @@ vec3 shade_fighter(vec2 h, vec4 fg, vec4 ax, float mat) {
 	E = steady_zone(Nd, zs, zl) / max(steady(vec3(0, 0, 1)), 0.05);      
 	float r = rim_side(h, mat, N, cMain.xyz, 3.2) * cMainC.w * (1.0 - cZ0.w * zs);
 	E += r * 2.0 * cRimC.rgb; spec = r * 0.5 * cRimC.rgb; }
-	if (!BLA) E = top_fill(E, Nd);      
+	if (!AMAN) E = top_fill(E, Nd); E *= 1.0 + vec3(cA.w, cAmb.w, cRimC.w);      
 	float rb = rim_side(h, mat, N, reb_dir(zl), 3.2) * cZ3.w * zs; E += rb * cZ4.rgb; spec += rb * 0.25 * cZ4.rgb;
-	 if (BLA || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, BLA ? cMain.xyz : reb_dir(zl), BLA ? cZ7.w : FILO_W); vec2 e;      
-		if (BLA) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2)) * zs;
-		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !BLA ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
+	 if (AMAN || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, AMAN ? cMain.xyz : reb_dir(zl), AMAN ? cZ7.w : FILO_W); vec2 e;      
+		if (AMAN) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2 * cZ0.z)) * zs;
+		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !AMAN ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
 	vec3 Ep = vec3(0.0);      
 	 for (int i = 0; i < nl; ++i) {
 		bool st = i < ns;
@@ -6063,7 +6071,7 @@ vec4 main_ps(vec2 vpos) {
 	int nl = int(cA.x); int ns = int(cMisc.y);
 	if ((mat == 2.0 || mat == 3.0) && fg.a > 0.0 && ax.b >= 0.5 / 255.0) {
 		o = srgb(shade_fighter(h, fg, ax, mat)) * fg.a;
-	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
+	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && cR0.x < 1.5 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
 		
 		
 		
@@ -6349,6 +6357,7 @@ layout(location = 1) out vec4 FragColor1;
 #define sSunSrc sL3S       
 
 #define BLA (cY0.x > 0.0 && cY4.w < 1.5)      
+#define AMAN (cY0.x != 0.0 && cY4.w < 1.5)      
 #define KEN (cY0.x > 0.0 && cY4.w > 2.5)      
 #define HON (cY0.x > 0.0 && cY4.w >= 1.5 && cY4.w < 2.5)      
 const vec2 FG_SZ = vec2(2048, 1024);
@@ -6447,11 +6456,11 @@ vec3 shade_fighter(vec2 h, vec4 fg, vec4 ax, float mat) {
 	E = steady_zone(Nd, zs, zl) / max(steady(vec3(0, 0, 1)), 0.05);      
 	float r = rim_side(h, mat, N, cMain.xyz, 3.2) * cMainC.w * (1.0 - cZ0.w * zs);
 	E += r * 2.0 * cRimC.rgb; spec = r * 0.5 * cRimC.rgb; }
-	if (!BLA) E = top_fill(E, Nd);      
+	if (!AMAN) E = top_fill(E, Nd); E *= 1.0 + vec3(cA.w, cAmb.w, cRimC.w);      
 	float rb = rim_side(h, mat, N, reb_dir(zl), 3.2) * cZ3.w * zs; E += rb * cZ4.rgb; spec += rb * 0.25 * cZ4.rgb;
-	 if (BLA || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, BLA ? cMain.xyz : reb_dir(zl), BLA ? cZ7.w : FILO_W); vec2 e;      
-		if (BLA) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2)) * zs;
-		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !BLA ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
+	 if (AMAN || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, AMAN ? cMain.xyz : reb_dir(zl), AMAN ? cZ7.w : FILO_W); vec2 e;      
+		if (AMAN) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2 * cZ0.z)) * zs;
+		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !AMAN ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
 	vec3 Ep = vec3(0.0);      
 	 for (int i = 0; i < nl; ++i) {
 		bool st = i < ns;
@@ -6829,7 +6838,7 @@ vec4 main_ps(vec2 vpos) {
 	int nl = int(cA.x); int ns = int(cMisc.y);
 	if ((mat == 2.0 || mat == 3.0) && fg.a > 0.0 && ax.b >= 0.5 / 255.0) {
 		o = srgb(shade_fighter(h, fg, ax, mat)) * fg.a;
-	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
+	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && cR0.x < 1.5 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
 		
 		
 		
@@ -7114,6 +7123,7 @@ layout(location = 0) out vec4 FragColor0;
 #define sSunSrc sL3S       
 
 #define BLA (cY0.x > 0.0 && cY4.w < 1.5)      
+#define AMAN (cY0.x != 0.0 && cY4.w < 1.5)      
 #define KEN (cY0.x > 0.0 && cY4.w > 2.5)      
 #define HON (cY0.x > 0.0 && cY4.w >= 1.5 && cY4.w < 2.5)      
 const vec2 FG_SZ = vec2(2048, 1024);
@@ -7212,11 +7222,11 @@ vec3 shade_fighter(vec2 h, vec4 fg, vec4 ax, float mat) {
 	E = steady_zone(Nd, zs, zl) / max(steady(vec3(0, 0, 1)), 0.05);      
 	float r = rim_side(h, mat, N, cMain.xyz, 3.2) * cMainC.w * (1.0 - cZ0.w * zs);
 	E += r * 2.0 * cRimC.rgb; spec = r * 0.5 * cRimC.rgb; }
-	if (!BLA) E = top_fill(E, Nd);      
+	if (!AMAN) E = top_fill(E, Nd); E *= 1.0 + vec3(cA.w, cAmb.w, cRimC.w);      
 	float rb = rim_side(h, mat, N, reb_dir(zl), 3.2) * cZ3.w * zs; E += rb * cZ4.rgb; spec += rb * 0.25 * cZ4.rgb;
-	 if (BLA || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, BLA ? cMain.xyz : reb_dir(zl), BLA ? cZ7.w : FILO_W); vec2 e;      
-		if (BLA) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2)) * zs;
-		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !BLA ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
+	 if (AMAN || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, AMAN ? cMain.xyz : reb_dir(zl), AMAN ? cZ7.w : FILO_W); vec2 e;      
+		if (AMAN) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2 * cZ0.z)) * zs;
+		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !AMAN ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
 	vec3 Ep = vec3(0.0);      
 	 for (int i = 0; i < nl; ++i) {
 		bool st = i < ns;
@@ -7594,7 +7604,7 @@ vec4 main_ps(vec2 vpos) {
 	int nl = int(cA.x); int ns = int(cMisc.y);
 	if ((mat == 2.0 || mat == 3.0) && fg.a > 0.0 && ax.b >= 0.5 / 255.0) {
 		o = srgb(shade_fighter(h, fg, ax, mat)) * fg.a;
-	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
+	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && cR0.x < 1.5 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
 		
 		
 		
@@ -7877,6 +7887,7 @@ layout(location = 0) out vec4 FragColor0;
 #define sSunSrc sL3S       
 
 #define BLA (cY0.x > 0.0 && cY4.w < 1.5)      
+#define AMAN (cY0.x != 0.0 && cY4.w < 1.5)      
 #define KEN (cY0.x > 0.0 && cY4.w > 2.5)      
 #define HON (cY0.x > 0.0 && cY4.w >= 1.5 && cY4.w < 2.5)      
 const vec2 FG_SZ = vec2(2048, 1024);
@@ -7975,11 +7986,11 @@ vec3 shade_fighter(vec2 h, vec4 fg, vec4 ax, float mat) {
 	E = steady_zone(Nd, zs, zl) / max(steady(vec3(0, 0, 1)), 0.05);      
 	float r = rim_side(h, mat, N, cMain.xyz, 3.2) * cMainC.w * (1.0 - cZ0.w * zs);
 	E += r * 2.0 * cRimC.rgb; spec = r * 0.5 * cRimC.rgb; }
-	if (!BLA) E = top_fill(E, Nd);      
+	if (!AMAN) E = top_fill(E, Nd); E *= 1.0 + vec3(cA.w, cAmb.w, cRimC.w);      
 	float rb = rim_side(h, mat, N, reb_dir(zl), 3.2) * cZ3.w * zs; E += rb * cZ4.rgb; spec += rb * 0.25 * cZ4.rgb;
-	 if (BLA || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, BLA ? cMain.xyz : reb_dir(zl), BLA ? cZ7.w : FILO_W); vec2 e;      
-		if (BLA) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2)) * zs;
-		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !BLA ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
+	 if (AMAN || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, AMAN ? cMain.xyz : reb_dir(zl), AMAN ? cZ7.w : FILO_W); vec2 e;      
+		if (AMAN) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2 * cZ0.z)) * zs;
+		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !AMAN ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
 	vec3 Ep = vec3(0.0);      
 	 for (int i = 0; i < nl; ++i) {
 		bool st = i < ns;
@@ -8357,7 +8368,7 @@ vec4 main_ps(vec2 vpos) {
 	int nl = int(cA.x); int ns = int(cMisc.y);
 	if ((mat == 2.0 || mat == 3.0) && fg.a > 0.0 && ax.b >= 0.5 / 255.0) {
 		o = srgb(shade_fighter(h, fg, ax, mat)) * fg.a;
-	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
+	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && cR0.x < 1.5 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
 		
 		
 		
@@ -8640,6 +8651,7 @@ layout(location = 0) out vec4 FragColor0;
 #define sSunSrc sL3S       
 
 #define BLA (cY0.x > 0.0 && cY4.w < 1.5)      
+#define AMAN (cY0.x != 0.0 && cY4.w < 1.5)      
 #define KEN (cY0.x > 0.0 && cY4.w > 2.5)      
 #define HON (cY0.x > 0.0 && cY4.w >= 1.5 && cY4.w < 2.5)      
 const vec2 FG_SZ = vec2(2048, 1024);
@@ -8738,11 +8750,11 @@ vec3 shade_fighter(vec2 h, vec4 fg, vec4 ax, float mat) {
 	E = steady_zone(Nd, zs, zl) / max(steady(vec3(0, 0, 1)), 0.05);      
 	float r = rim_side(h, mat, N, cMain.xyz, 3.2) * cMainC.w * (1.0 - cZ0.w * zs);
 	E += r * 2.0 * cRimC.rgb; spec = r * 0.5 * cRimC.rgb; }
-	if (!BLA) E = top_fill(E, Nd);      
+	if (!AMAN) E = top_fill(E, Nd); E *= 1.0 + vec3(cA.w, cAmb.w, cRimC.w);      
 	float rb = rim_side(h, mat, N, reb_dir(zl), 3.2) * cZ3.w * zs; E += rb * cZ4.rgb; spec += rb * 0.25 * cZ4.rgb;
-	 if (BLA || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, BLA ? cMain.xyz : reb_dir(zl), BLA ? cZ7.w : FILO_W); vec2 e;      
-		if (BLA) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2)) * zs;
-		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !BLA ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
+	 if (AMAN || zs > 0.0) { vec3 m = sol_ancho(h, mat, N, AMAN ? cMain.xyz : reb_dir(zl), AMAN ? cZ7.w : FILO_W); vec2 e;      
+		if (AMAN) e = m.x * (1.35 - 0.35 * zs) * vec2(1.2, 0.05); else e = (m.x * m.y * vec2(FILO_E * 1.65, FILO_S * 0.6) + (0.01 + 0.021 * m.z) * vec2(1, 2 * cZ0.z)) * zs;
+		vec3 c7 = cZ7.rgb + (cZ7.r > 0.0 && !AMAN ? 0.2 : 0.0); E += e.x * c7; spec += e.y * c7; }
 	vec3 Ep = vec3(0.0);      
 	 for (int i = 0; i < nl; ++i) {
 		bool st = i < ns;
@@ -9120,7 +9132,7 @@ vec4 main_ps(vec2 vpos) {
 	int nl = int(cA.x); int ns = int(cMisc.y);
 	if ((mat == 2.0 || mat == 3.0) && fg.a > 0.0 && ax.b >= 0.5 / 255.0) {
 		o = srgb(shade_fighter(h, fg, ax, mat)) * fg.a;
-	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
+	} else if (((mat == 4.0 || mat == 6.0 || mat == 7.0) && fg.a > 0.0) || (mat == 1.0 && nl > ns && cR0.x > 0.0 && cR0.x < 1.5 && h.y >= cR0.y && T(sBeh, h, FG_SZ).a > 0.0)) {      
 		
 		
 		
@@ -9365,6 +9377,7 @@ const float FIELD_RANGE = 12.0;
 
 const vec3 SUN_DIR = vec3(0.62, 0.22, -0.75);
 const vec3 RIM_COL = vec3(1.0, 0.50, 0.14);
+#define HORA max(vec3(0.0), 1.0 + vec3(cSun.z, cPool.w, cFlare.w))      
 
 const vec3 AMB_PROPS = vec3(0.36, 0.30, 0.42);
 const vec3 SUN_PROPS_COL = vec3(1.0, 0.6, 0.3);
@@ -9551,8 +9564,8 @@ vec3 shade_fighter(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h, float ma
 	vec3 L = normalize(SUN_DIR);
 	float diff = saturate((h_dot(N, L) + 0.25) / 1.25);
 	vec2 fm = filo_medio(h, mat, N, L);      
-	E += (diff + fm.y * 4.0) * 0.55 * RIM_COL + fm.x * FILO_E * 2.3 * FILO_COL;
-	spec += fm.y * 4.0 * 0.55 * 2.0 * RIM_COL + fm.x * fm.x * FILO_S * 1.2 * FILO_COL;
+	E += (diff + fm.y * 4.0) * 0.55 * RIM_COL * HORA + fm.x * FILO_E * 2.3 * FILO_COL * HORA;
+	spec += fm.y * 4.0 * 0.55 * 2.0 * RIM_COL * HORA + fm.x * fm.x * FILO_S * 1.2 * FILO_COL * HORA;
 	int nl = int(cSun.w);
 	if (nl > 0) {
 		
@@ -9581,8 +9594,8 @@ vec3 shade_prop(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h) {
 	vec3 L = normalize(SUN_DIR);
 	float diff = saturate((h_dot(N, L) + 0.35) / 1.35);
 	float r = rim_side(h, 4.0, N, L, 2.4) * 1.6;
-	E += (diff + r) * 0.55 * SUN_PROPS_COL;
-	spec += r * 0.55 * 0.08 * SUN_PROPS_COL;
+	E += (diff + r) * 0.55 * SUN_PROPS_COL * HORA;
+	spec += r * 0.55 * 0.08 * SUN_PROPS_COL * HORA;
 	int nl = int(cSun.w);
 	 for (int i = 0; i < nl; ++i) {        
 		vec3 v = vec3(LZ(i).x - X, -(LZ(i).y - Y), 45.0 - Z_FENCE - Z);
@@ -9916,6 +9929,7 @@ const float FIELD_RANGE = 12.0;
 
 const vec3 SUN_DIR = vec3(0.62, 0.22, -0.75);
 const vec3 RIM_COL = vec3(1.0, 0.50, 0.14);
+#define HORA max(vec3(0.0), 1.0 + vec3(cSun.z, cPool.w, cFlare.w))      
 
 const vec3 AMB_PROPS = vec3(0.36, 0.30, 0.42);
 const vec3 SUN_PROPS_COL = vec3(1.0, 0.6, 0.3);
@@ -10102,8 +10116,8 @@ vec3 shade_fighter(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h, float ma
 	vec3 L = normalize(SUN_DIR);
 	float diff = saturate((h_dot(N, L) + 0.25) / 1.25);
 	vec2 fm = filo_medio(h, mat, N, L);      
-	E += (diff + fm.y * 4.0) * 0.55 * RIM_COL + fm.x * FILO_E * 2.3 * FILO_COL;
-	spec += fm.y * 4.0 * 0.55 * 2.0 * RIM_COL + fm.x * fm.x * FILO_S * 1.2 * FILO_COL;
+	E += (diff + fm.y * 4.0) * 0.55 * RIM_COL * HORA + fm.x * FILO_E * 2.3 * FILO_COL * HORA;
+	spec += fm.y * 4.0 * 0.55 * 2.0 * RIM_COL * HORA + fm.x * fm.x * FILO_S * 1.2 * FILO_COL * HORA;
 	int nl = int(cSun.w);
 	if (nl > 0) {
 		
@@ -10132,8 +10146,8 @@ vec3 shade_prop(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h) {
 	vec3 L = normalize(SUN_DIR);
 	float diff = saturate((h_dot(N, L) + 0.35) / 1.35);
 	float r = rim_side(h, 4.0, N, L, 2.4) * 1.6;
-	E += (diff + r) * 0.55 * SUN_PROPS_COL;
-	spec += r * 0.55 * 0.08 * SUN_PROPS_COL;
+	E += (diff + r) * 0.55 * SUN_PROPS_COL * HORA;
+	spec += r * 0.55 * 0.08 * SUN_PROPS_COL * HORA;
 	int nl = int(cSun.w);
 	 for (int i = 0; i < nl; ++i) {        
 		vec3 v = vec3(LZ(i).x - X, -(LZ(i).y - Y), 45.0 - Z_FENCE - Z);
@@ -10467,6 +10481,7 @@ const float FIELD_RANGE = 12.0;
 
 const vec3 SUN_DIR = vec3(0.62, 0.22, -0.75);
 const vec3 RIM_COL = vec3(1.0, 0.50, 0.14);
+#define HORA max(vec3(0.0), 1.0 + vec3(cSun.z, cPool.w, cFlare.w))      
 
 const vec3 AMB_PROPS = vec3(0.36, 0.30, 0.42);
 const vec3 SUN_PROPS_COL = vec3(1.0, 0.6, 0.3);
@@ -10653,8 +10668,8 @@ vec3 shade_fighter(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h, float ma
 	vec3 L = normalize(SUN_DIR);
 	float diff = saturate((h_dot(N, L) + 0.25) / 1.25);
 	vec2 fm = filo_medio(h, mat, N, L);      
-	E += (diff + fm.y * 4.0) * 0.55 * RIM_COL + fm.x * FILO_E * 2.3 * FILO_COL;
-	spec += fm.y * 4.0 * 0.55 * 2.0 * RIM_COL + fm.x * fm.x * FILO_S * 1.2 * FILO_COL;
+	E += (diff + fm.y * 4.0) * 0.55 * RIM_COL * HORA + fm.x * FILO_E * 2.3 * FILO_COL * HORA;
+	spec += fm.y * 4.0 * 0.55 * 2.0 * RIM_COL * HORA + fm.x * fm.x * FILO_S * 1.2 * FILO_COL * HORA;
 	int nl = int(cSun.w);
 	if (nl > 0) {
 		
@@ -10683,8 +10698,8 @@ vec3 shade_prop(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h) {
 	vec3 L = normalize(SUN_DIR);
 	float diff = saturate((h_dot(N, L) + 0.35) / 1.35);
 	float r = rim_side(h, 4.0, N, L, 2.4) * 1.6;
-	E += (diff + r) * 0.55 * SUN_PROPS_COL;
-	spec += r * 0.55 * 0.08 * SUN_PROPS_COL;
+	E += (diff + r) * 0.55 * SUN_PROPS_COL * HORA;
+	spec += r * 0.55 * 0.08 * SUN_PROPS_COL * HORA;
 	int nl = int(cSun.w);
 	 for (int i = 0; i < nl; ++i) {        
 		vec3 v = vec3(LZ(i).x - X, -(LZ(i).y - Y), 45.0 - Z_FENCE - Z);
@@ -11018,6 +11033,7 @@ const float FIELD_RANGE = 12.0;
 
 const vec3 SUN_DIR = vec3(0.62, 0.22, -0.75);
 const vec3 RIM_COL = vec3(1.0, 0.50, 0.14);
+#define HORA max(vec3(0.0), 1.0 + vec3(cSun.z, cPool.w, cFlare.w))      
 
 const vec3 AMB_PROPS = vec3(0.36, 0.30, 0.42);
 const vec3 SUN_PROPS_COL = vec3(1.0, 0.6, 0.3);
@@ -11204,8 +11220,8 @@ vec3 shade_fighter(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h, float ma
 	vec3 L = normalize(SUN_DIR);
 	float diff = saturate((h_dot(N, L) + 0.25) / 1.25);
 	vec2 fm = filo_medio(h, mat, N, L);      
-	E += (diff + fm.y * 4.0) * 0.55 * RIM_COL + fm.x * FILO_E * 2.3 * FILO_COL;
-	spec += fm.y * 4.0 * 0.55 * 2.0 * RIM_COL + fm.x * fm.x * FILO_S * 1.2 * FILO_COL;
+	E += (diff + fm.y * 4.0) * 0.55 * RIM_COL * HORA + fm.x * FILO_E * 2.3 * FILO_COL * HORA;
+	spec += fm.y * 4.0 * 0.55 * 2.0 * RIM_COL * HORA + fm.x * fm.x * FILO_S * 1.2 * FILO_COL * HORA;
 	int nl = int(cSun.w);
 	if (nl > 0) {
 		
@@ -11234,8 +11250,8 @@ vec3 shade_prop(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h) {
 	vec3 L = normalize(SUN_DIR);
 	float diff = saturate((h_dot(N, L) + 0.35) / 1.35);
 	float r = rim_side(h, 4.0, N, L, 2.4) * 1.6;
-	E += (diff + r) * 0.55 * SUN_PROPS_COL;
-	spec += r * 0.55 * 0.08 * SUN_PROPS_COL;
+	E += (diff + r) * 0.55 * SUN_PROPS_COL * HORA;
+	spec += r * 0.55 * 0.08 * SUN_PROPS_COL * HORA;
 	int nl = int(cSun.w);
 	 for (int i = 0; i < nl; ++i) {        
 		vec3 v = vec3(LZ(i).x - X, -(LZ(i).y - Y), 45.0 - Z_FENCE - Z);
@@ -11569,6 +11585,7 @@ const float FIELD_RANGE = 12.0;
 
 const vec3 SUN_DIR = vec3(0.62, 0.22, -0.75);
 const vec3 RIM_COL = vec3(1.0, 0.50, 0.14);
+#define HORA max(vec3(0.0), 1.0 + vec3(cSun.z, cPool.w, cFlare.w))      
 
 const vec3 AMB_PROPS = vec3(0.36, 0.30, 0.42);
 const vec3 SUN_PROPS_COL = vec3(1.0, 0.6, 0.3);
@@ -11755,8 +11772,8 @@ vec3 shade_fighter(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h, float ma
 	vec3 L = normalize(SUN_DIR);
 	float diff = saturate((h_dot(N, L) + 0.25) / 1.25);
 	vec2 fm = filo_medio(h, mat, N, L);      
-	E += (diff + fm.y * 4.0) * 0.55 * RIM_COL + fm.x * FILO_E * 2.3 * FILO_COL;
-	spec += fm.y * 4.0 * 0.55 * 2.0 * RIM_COL + fm.x * fm.x * FILO_S * 1.2 * FILO_COL;
+	E += (diff + fm.y * 4.0) * 0.55 * RIM_COL * HORA + fm.x * FILO_E * 2.3 * FILO_COL * HORA;
+	spec += fm.y * 4.0 * 0.55 * 2.0 * RIM_COL * HORA + fm.x * fm.x * FILO_S * 1.2 * FILO_COL * HORA;
 	int nl = int(cSun.w);
 	if (nl > 0) {
 		
@@ -11785,8 +11802,8 @@ vec3 shade_prop(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h) {
 	vec3 L = normalize(SUN_DIR);
 	float diff = saturate((h_dot(N, L) + 0.35) / 1.35);
 	float r = rim_side(h, 4.0, N, L, 2.4) * 1.6;
-	E += (diff + r) * 0.55 * SUN_PROPS_COL;
-	spec += r * 0.55 * 0.08 * SUN_PROPS_COL;
+	E += (diff + r) * 0.55 * SUN_PROPS_COL * HORA;
+	spec += r * 0.55 * 0.08 * SUN_PROPS_COL * HORA;
 	int nl = int(cSun.w);
 	 for (int i = 0; i < nl; ++i) {        
 		vec3 v = vec3(LZ(i).x - X, -(LZ(i).y - Y), 45.0 - Z_FENCE - Z);
@@ -12120,6 +12137,7 @@ const float FIELD_RANGE = 12.0;
 
 const vec3 SUN_DIR = vec3(0.62, 0.22, -0.75);
 const vec3 RIM_COL = vec3(1.0, 0.50, 0.14);
+#define HORA max(vec3(0.0), 1.0 + vec3(cSun.z, cPool.w, cFlare.w))      
 
 const vec3 AMB_PROPS = vec3(0.36, 0.30, 0.42);
 const vec3 SUN_PROPS_COL = vec3(1.0, 0.6, 0.3);
@@ -12306,8 +12324,8 @@ vec3 shade_fighter(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h, float ma
 	vec3 L = normalize(SUN_DIR);
 	float diff = saturate((h_dot(N, L) + 0.25) / 1.25);
 	vec2 fm = filo_medio(h, mat, N, L);      
-	E += (diff + fm.y * 4.0) * 0.55 * RIM_COL + fm.x * FILO_E * 2.3 * FILO_COL;
-	spec += fm.y * 4.0 * 0.55 * 2.0 * RIM_COL + fm.x * fm.x * FILO_S * 1.2 * FILO_COL;
+	E += (diff + fm.y * 4.0) * 0.55 * RIM_COL * HORA + fm.x * FILO_E * 2.3 * FILO_COL * HORA;
+	spec += fm.y * 4.0 * 0.55 * 2.0 * RIM_COL * HORA + fm.x * fm.x * FILO_S * 1.2 * FILO_COL * HORA;
 	int nl = int(cSun.w);
 	if (nl > 0) {
 		
@@ -12336,8 +12354,8 @@ vec3 shade_prop(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h) {
 	vec3 L = normalize(SUN_DIR);
 	float diff = saturate((h_dot(N, L) + 0.35) / 1.35);
 	float r = rim_side(h, 4.0, N, L, 2.4) * 1.6;
-	E += (diff + r) * 0.55 * SUN_PROPS_COL;
-	spec += r * 0.55 * 0.08 * SUN_PROPS_COL;
+	E += (diff + r) * 0.55 * SUN_PROPS_COL * HORA;
+	spec += r * 0.55 * 0.08 * SUN_PROPS_COL * HORA;
 	int nl = int(cSun.w);
 	 for (int i = 0; i < nl; ++i) {        
 		vec3 v = vec3(LZ(i).x - X, -(LZ(i).y - Y), 45.0 - Z_FENCE - Z);
@@ -12671,6 +12689,7 @@ const float FIELD_RANGE = 12.0;
 
 const vec3 SUN_DIR = vec3(0.62, 0.22, -0.75);
 const vec3 RIM_COL = vec3(1.0, 0.50, 0.14);
+#define HORA max(vec3(0.0), 1.0 + vec3(cSun.z, cPool.w, cFlare.w))      
 
 const vec3 AMB_PROPS = vec3(0.36, 0.30, 0.42);
 const vec3 SUN_PROPS_COL = vec3(1.0, 0.6, 0.3);
@@ -12857,8 +12876,8 @@ vec3 shade_fighter(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h, float ma
 	vec3 L = normalize(SUN_DIR);
 	float diff = saturate((h_dot(N, L) + 0.25) / 1.25);
 	vec2 fm = filo_medio(h, mat, N, L);      
-	E += (diff + fm.y * 4.0) * 0.55 * RIM_COL + fm.x * FILO_E * 2.3 * FILO_COL;
-	spec += fm.y * 4.0 * 0.55 * 2.0 * RIM_COL + fm.x * fm.x * FILO_S * 1.2 * FILO_COL;
+	E += (diff + fm.y * 4.0) * 0.55 * RIM_COL * HORA + fm.x * FILO_E * 2.3 * FILO_COL * HORA;
+	spec += fm.y * 4.0 * 0.55 * 2.0 * RIM_COL * HORA + fm.x * fm.x * FILO_S * 1.2 * FILO_COL * HORA;
 	int nl = int(cSun.w);
 	if (nl > 0) {
 		
@@ -12887,8 +12906,8 @@ vec3 shade_prop(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h) {
 	vec3 L = normalize(SUN_DIR);
 	float diff = saturate((h_dot(N, L) + 0.35) / 1.35);
 	float r = rim_side(h, 4.0, N, L, 2.4) * 1.6;
-	E += (diff + r) * 0.55 * SUN_PROPS_COL;
-	spec += r * 0.55 * 0.08 * SUN_PROPS_COL;
+	E += (diff + r) * 0.55 * SUN_PROPS_COL * HORA;
+	spec += r * 0.55 * 0.08 * SUN_PROPS_COL * HORA;
 	int nl = int(cSun.w);
 	 for (int i = 0; i < nl; ++i) {        
 		vec3 v = vec3(LZ(i).x - X, -(LZ(i).y - Y), 45.0 - Z_FENCE - Z);
@@ -13222,6 +13241,7 @@ const float FIELD_RANGE = 12.0;
 
 const vec3 SUN_DIR = vec3(0.62, 0.22, -0.75);
 const vec3 RIM_COL = vec3(1.0, 0.50, 0.14);
+#define HORA max(vec3(0.0), 1.0 + vec3(cSun.z, cPool.w, cFlare.w))      
 
 const vec3 AMB_PROPS = vec3(0.36, 0.30, 0.42);
 const vec3 SUN_PROPS_COL = vec3(1.0, 0.6, 0.3);
@@ -13408,8 +13428,8 @@ vec3 shade_fighter(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h, float ma
 	vec3 L = normalize(SUN_DIR);
 	float diff = saturate((h_dot(N, L) + 0.25) / 1.25);
 	vec2 fm = filo_medio(h, mat, N, L);      
-	E += (diff + fm.y * 4.0) * 0.55 * RIM_COL + fm.x * FILO_E * 2.3 * FILO_COL;
-	spec += fm.y * 4.0 * 0.55 * 2.0 * RIM_COL + fm.x * fm.x * FILO_S * 1.2 * FILO_COL;
+	E += (diff + fm.y * 4.0) * 0.55 * RIM_COL * HORA + fm.x * FILO_E * 2.3 * FILO_COL * HORA;
+	spec += fm.y * 4.0 * 0.55 * 2.0 * RIM_COL * HORA + fm.x * fm.x * FILO_S * 1.2 * FILO_COL * HORA;
 	int nl = int(cSun.w);
 	if (nl > 0) {
 		
@@ -13438,8 +13458,8 @@ vec3 shade_prop(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h) {
 	vec3 L = normalize(SUN_DIR);
 	float diff = saturate((h_dot(N, L) + 0.35) / 1.35);
 	float r = rim_side(h, 4.0, N, L, 2.4) * 1.6;
-	E += (diff + r) * 0.55 * SUN_PROPS_COL;
-	spec += r * 0.55 * 0.08 * SUN_PROPS_COL;
+	E += (diff + r) * 0.55 * SUN_PROPS_COL * HORA;
+	spec += r * 0.55 * 0.08 * SUN_PROPS_COL * HORA;
 	int nl = int(cSun.w);
 	 for (int i = 0; i < nl; ++i) {        
 		vec3 v = vec3(LZ(i).x - X, -(LZ(i).y - Y), 45.0 - Z_FENCE - Z);
@@ -13846,9 +13866,15 @@ vec3 shade_fighter(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h, float ma
 	g_grad = vec2(cz.x - cz.y, cz.z - cz.w); g_soft = 1.0;  if (h_dot(cz + ce, 1.0) < 7.99) g_soft = edge_soft(h, mat);      
 	vec3 E = cAmb.rgb + top_light(N, cAmb.rgb), spec = vec3(0.0);
 	vec3 L = normalize(SUN_DIR);
+	 if (cTopW.z > 0.0) {      
+		float fx = mat == 2.0 ? 0.5 * (cBox0.x + cBox0.z) : (mat == 3.0 ? 0.5 * (cBox1.x + cBox1.z) : h.x), sx = h_clamp((cTopW.w - fx) / 260.0, -1.0, 1.0);
+		L = normalize(vec3(sx, 0.32, -0.5)); vec2 d = normalize(vec2(sx, -0.32)); float s = 0;  for (int q = 1; q <= 8; ++q) s += own_pt(floor(h + 0.5 + d * (q * 2.0)), mat);
+		float b = 1.0 - s / 8.0, t = saturate(N.x * d.x - N.y * d.y + 0.3); b = b * b * (3.0 - 2.0 * b) * (0.45 + 0.55 * t) * t; float g = rim_interior(h, mat, N, L, 3.0, a);
+		E = (E + saturate((h_dot(N, L) + 0.25) / 1.25) * 0.45 * vec3(1.0, 0.68, 0.40)) * vec3(0.97, 0.92, 0.85) + (b * 1.5 + g * 2.2) * cTopW.z * vec3(1.0, 0.64, 0.26); spec += (b * 0.05 + g * 0.22) * cTopW.z * vec3(1.0, 0.62, 0.24);
+	} else {
 	float r = rim_interior(h, mat, N, L, 2.4, a) * 2.0;
 	E += (saturate((h_dot(N, L) + 0.25) / 1.25) + r) * 0.5 * SUN_COL;
-	spec += r * 0.5 * 0.25 * SUN_COL;
+	spec += r * 0.5 * 0.25 * SUN_COL; }
 	E = top_fill(E, N);      
 	int nl = int(cA.z);
 	 for (int i = 0; i < nl; ++i) {
@@ -14303,9 +14329,15 @@ vec3 shade_fighter(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h, float ma
 	g_grad = vec2(cz.x - cz.y, cz.z - cz.w); g_soft = 1.0;  if (h_dot(cz + ce, 1.0) < 7.99) g_soft = edge_soft(h, mat);      
 	vec3 E = cAmb.rgb + top_light(N, cAmb.rgb), spec = vec3(0.0);
 	vec3 L = normalize(SUN_DIR);
+	 if (cTopW.z > 0.0) {      
+		float fx = mat == 2.0 ? 0.5 * (cBox0.x + cBox0.z) : (mat == 3.0 ? 0.5 * (cBox1.x + cBox1.z) : h.x), sx = h_clamp((cTopW.w - fx) / 260.0, -1.0, 1.0);
+		L = normalize(vec3(sx, 0.32, -0.5)); vec2 d = normalize(vec2(sx, -0.32)); float s = 0;  for (int q = 1; q <= 8; ++q) s += own_pt(floor(h + 0.5 + d * (q * 2.0)), mat);
+		float b = 1.0 - s / 8.0, t = saturate(N.x * d.x - N.y * d.y + 0.3); b = b * b * (3.0 - 2.0 * b) * (0.45 + 0.55 * t) * t; float g = rim_interior(h, mat, N, L, 3.0, a);
+		E = (E + saturate((h_dot(N, L) + 0.25) / 1.25) * 0.45 * vec3(1.0, 0.68, 0.40)) * vec3(0.97, 0.92, 0.85) + (b * 1.5 + g * 2.2) * cTopW.z * vec3(1.0, 0.64, 0.26); spec += (b * 0.05 + g * 0.22) * cTopW.z * vec3(1.0, 0.62, 0.24);
+	} else {
 	float r = rim_interior(h, mat, N, L, 2.4, a) * 2.0;
 	E += (saturate((h_dot(N, L) + 0.25) / 1.25) + r) * 0.5 * SUN_COL;
-	spec += r * 0.5 * 0.25 * SUN_COL;
+	spec += r * 0.5 * 0.25 * SUN_COL; }
 	E = top_fill(E, N);      
 	int nl = int(cA.z);
 	 for (int i = 0; i < nl; ++i) {
@@ -14759,9 +14791,15 @@ vec3 shade_fighter(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h, float ma
 	g_grad = vec2(cz.x - cz.y, cz.z - cz.w); g_soft = 1.0;  if (h_dot(cz + ce, 1.0) < 7.99) g_soft = edge_soft(h, mat);      
 	vec3 E = cAmb.rgb + top_light(N, cAmb.rgb), spec = vec3(0.0);
 	vec3 L = normalize(SUN_DIR);
+	 if (cTopW.z > 0.0) {      
+		float fx = mat == 2.0 ? 0.5 * (cBox0.x + cBox0.z) : (mat == 3.0 ? 0.5 * (cBox1.x + cBox1.z) : h.x), sx = h_clamp((cTopW.w - fx) / 260.0, -1.0, 1.0);
+		L = normalize(vec3(sx, 0.32, -0.5)); vec2 d = normalize(vec2(sx, -0.32)); float s = 0;  for (int q = 1; q <= 8; ++q) s += own_pt(floor(h + 0.5 + d * (q * 2.0)), mat);
+		float b = 1.0 - s / 8.0, t = saturate(N.x * d.x - N.y * d.y + 0.3); b = b * b * (3.0 - 2.0 * b) * (0.45 + 0.55 * t) * t; float g = rim_interior(h, mat, N, L, 3.0, a);
+		E = (E + saturate((h_dot(N, L) + 0.25) / 1.25) * 0.45 * vec3(1.0, 0.68, 0.40)) * vec3(0.97, 0.92, 0.85) + (b * 1.5 + g * 2.2) * cTopW.z * vec3(1.0, 0.64, 0.26); spec += (b * 0.05 + g * 0.22) * cTopW.z * vec3(1.0, 0.62, 0.24);
+	} else {
 	float r = rim_interior(h, mat, N, L, 2.4, a) * 2.0;
 	E += (saturate((h_dot(N, L) + 0.25) / 1.25) + r) * 0.5 * SUN_COL;
-	spec += r * 0.5 * 0.25 * SUN_COL;
+	spec += r * 0.5 * 0.25 * SUN_COL; }
 	E = top_fill(E, N);      
 	int nl = int(cA.z);
 	 for (int i = 0; i < nl; ++i) {
@@ -15218,9 +15256,15 @@ vec3 shade_fighter(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h, float ma
 	g_grad = vec2(cz.x - cz.y, cz.z - cz.w); g_soft = 1.0;  if (h_dot(cz + ce, 1.0) < 7.99) g_soft = edge_soft(h, mat);      
 	vec3 E = cAmb.rgb + top_light(N, cAmb.rgb), spec = vec3(0.0);
 	vec3 L = normalize(SUN_DIR);
+	 if (cTopW.z > 0.0) {      
+		float fx = mat == 2.0 ? 0.5 * (cBox0.x + cBox0.z) : (mat == 3.0 ? 0.5 * (cBox1.x + cBox1.z) : h.x), sx = h_clamp((cTopW.w - fx) / 260.0, -1.0, 1.0);
+		L = normalize(vec3(sx, 0.32, -0.5)); vec2 d = normalize(vec2(sx, -0.32)); float s = 0;  for (int q = 1; q <= 8; ++q) s += own_pt(floor(h + 0.5 + d * (q * 2.0)), mat);
+		float b = 1.0 - s / 8.0, t = saturate(N.x * d.x - N.y * d.y + 0.3); b = b * b * (3.0 - 2.0 * b) * (0.45 + 0.55 * t) * t; float g = rim_interior(h, mat, N, L, 3.0, a);
+		E = (E + saturate((h_dot(N, L) + 0.25) / 1.25) * 0.45 * vec3(1.0, 0.68, 0.40)) * vec3(0.97, 0.92, 0.85) + (b * 1.5 + g * 2.2) * cTopW.z * vec3(1.0, 0.64, 0.26); spec += (b * 0.05 + g * 0.22) * cTopW.z * vec3(1.0, 0.62, 0.24);
+	} else {
 	float r = rim_interior(h, mat, N, L, 2.4, a) * 2.0;
 	E += (saturate((h_dot(N, L) + 0.25) / 1.25) + r) * 0.5 * SUN_COL;
-	spec += r * 0.5 * 0.25 * SUN_COL;
+	spec += r * 0.5 * 0.25 * SUN_COL; }
 	E = top_fill(E, N);      
 	int nl = int(cA.z);
 	 for (int i = 0; i < nl; ++i) {
@@ -15675,9 +15719,15 @@ vec3 shade_fighter(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h, float ma
 	g_grad = vec2(cz.x - cz.y, cz.z - cz.w); g_soft = 1.0;  if (h_dot(cz + ce, 1.0) < 7.99) g_soft = edge_soft(h, mat);      
 	vec3 E = cAmb.rgb + top_light(N, cAmb.rgb), spec = vec3(0.0);
 	vec3 L = normalize(SUN_DIR);
+	 if (cTopW.z > 0.0) {      
+		float fx = mat == 2.0 ? 0.5 * (cBox0.x + cBox0.z) : (mat == 3.0 ? 0.5 * (cBox1.x + cBox1.z) : h.x), sx = h_clamp((cTopW.w - fx) / 260.0, -1.0, 1.0);
+		L = normalize(vec3(sx, 0.32, -0.5)); vec2 d = normalize(vec2(sx, -0.32)); float s = 0;  for (int q = 1; q <= 8; ++q) s += own_pt(floor(h + 0.5 + d * (q * 2.0)), mat);
+		float b = 1.0 - s / 8.0, t = saturate(N.x * d.x - N.y * d.y + 0.3); b = b * b * (3.0 - 2.0 * b) * (0.45 + 0.55 * t) * t; float g = rim_interior(h, mat, N, L, 3.0, a);
+		E = (E + saturate((h_dot(N, L) + 0.25) / 1.25) * 0.45 * vec3(1.0, 0.68, 0.40)) * vec3(0.97, 0.92, 0.85) + (b * 1.5 + g * 2.2) * cTopW.z * vec3(1.0, 0.64, 0.26); spec += (b * 0.05 + g * 0.22) * cTopW.z * vec3(1.0, 0.62, 0.24);
+	} else {
 	float r = rim_interior(h, mat, N, L, 2.4, a) * 2.0;
 	E += (saturate((h_dot(N, L) + 0.25) / 1.25) + r) * 0.5 * SUN_COL;
-	spec += r * 0.5 * 0.25 * SUN_COL;
+	spec += r * 0.5 * 0.25 * SUN_COL; }
 	E = top_fill(E, N);      
 	int nl = int(cA.z);
 	 for (int i = 0; i < nl; ++i) {
@@ -16129,9 +16179,15 @@ vec3 shade_fighter(vec3 alb, vec3 N, float Z, float X, float Y, vec2 h, float ma
 	g_grad = vec2(cz.x - cz.y, cz.z - cz.w); g_soft = 1.0;  if (h_dot(cz + ce, 1.0) < 7.99) g_soft = edge_soft(h, mat);      
 	vec3 E = cAmb.rgb + top_light(N, cAmb.rgb), spec = vec3(0.0);
 	vec3 L = normalize(SUN_DIR);
+	 if (cTopW.z > 0.0) {      
+		float fx = mat == 2.0 ? 0.5 * (cBox0.x + cBox0.z) : (mat == 3.0 ? 0.5 * (cBox1.x + cBox1.z) : h.x), sx = h_clamp((cTopW.w - fx) / 260.0, -1.0, 1.0);
+		L = normalize(vec3(sx, 0.32, -0.5)); vec2 d = normalize(vec2(sx, -0.32)); float s = 0;  for (int q = 1; q <= 8; ++q) s += own_pt(floor(h + 0.5 + d * (q * 2.0)), mat);
+		float b = 1.0 - s / 8.0, t = saturate(N.x * d.x - N.y * d.y + 0.3); b = b * b * (3.0 - 2.0 * b) * (0.45 + 0.55 * t) * t; float g = rim_interior(h, mat, N, L, 3.0, a);
+		E = (E + saturate((h_dot(N, L) + 0.25) / 1.25) * 0.45 * vec3(1.0, 0.68, 0.40)) * vec3(0.97, 0.92, 0.85) + (b * 1.5 + g * 2.2) * cTopW.z * vec3(1.0, 0.64, 0.26); spec += (b * 0.05 + g * 0.22) * cTopW.z * vec3(1.0, 0.62, 0.24);
+	} else {
 	float r = rim_interior(h, mat, N, L, 2.4, a) * 2.0;
 	E += (saturate((h_dot(N, L) + 0.25) / 1.25) + r) * 0.5 * SUN_COL;
-	spec += r * 0.5 * 0.25 * SUN_COL;
+	spec += r * 0.5 * 0.25 * SUN_COL; }
 	E = top_fill(E, N);      
 	int nl = int(cA.z);
 	 for (int i = 0; i < nl; ++i) {

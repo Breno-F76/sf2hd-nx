@@ -13,10 +13,16 @@
 // Ranked HD is opt-in (allow_ranked=0 by default). Diagnostics are presentation only.
 
 #include "../burn/drv/capcom/cps.h"
+#include "sf2hd_marcador_tipo.h"
+static Sf2hdMarcador Marcador; static unsigned char MarcadorHide[256]; int nSf2hdMarcadorListo = 0;      // MARCADOR NUEVO. 1 = la tarjeta tiene las piezas
+const Sf2hdMarcador* Sf2hdGetMarcador() { return Marcador.on ? &Marcador : NULL; }
+#include "core/sf2hd_combo.h"
 #include "core/sf2hd_core.h"
 #include "core/sf2hd_json.h"
 #include "sf2hd_session.h"
 #include "sf2hd_light_gpu.h"      // v24 LUZ
+#include "sf2hd_stage3d.h"        // v31: escenarios en 3D
+#include "core/sf2hd_salpica.h"
 #include "../intf/video/win32/stb_image.h"
 #include "../dep/libs/zlib/zlib.h"      // v24p2: caches de mapas en disco
 
@@ -46,6 +52,7 @@ extern HWND hScrnWnd;      // v24p2: ventana del emulador (aviso de carga en el 
  #pragma comment(lib, "bcrypt")
 #endif
 #include "sf2hd_cine.h"           // v27: escenas a pantalla completa
+#include "sf2hd_final.h"          // v30: pantallas de derrota y de Continue
 #include "sf2hd_globo.h"          // v27: el mapa de la seleccion, en globo 3D
 #include "sf2hd_idioma.h"         // textos en pantalla en el idioma del jugador (solo presentacion)
 
@@ -61,6 +68,7 @@ float Sf2hdPresentAnchor(float crop); void Sf2hdResetCamera();
 bool Sf2hdVersusOn();		// VERSUS LOCAL (burner/win32/run.cpp)
 bool Sf2hdPerfEnabled(); double Sf2hdPerfNow(); void Sf2hdPerfMark(int,double);
 extern int kNetGame;	// FBNeo run.cpp: !=0 en partida de red (GGPO). Solo se LEE.
+extern HWND hVidWnd;
 namespace {
 
 struct Stats {
@@ -109,9 +117,12 @@ struct StableFeetUI { unsigned serial=0,context=0,frame=0; bool valid=false; flo
 // los saltados por sincronizacion, y una carga GGPO no lo restaura: no mide el
 // tiempo MOSTRADO. Alli la continuidad es por cuadro DIBUJADO; vista y contexto
 // (RAM del cuadro dibujado) siguen reiniciando. Nada se escribe en RAM/estado.
+// v30f: cuadros del juego emulados SIN dibujar desde el dibujo anterior (el PC no llega a 60 y RunIdle se los salta). Se apunta la altura de los dos luchadores en cada uno para que
+// la camara avance los mismos pasos que si se hubieran dibujado: ni mas lenta ni a tirones. No cuentan los que recalcula el rollback ni el avance rapido.
+const int SALTOS=16; struct SaltoUI { float pie[2],hdr[2]; } Salto[SALTOS]; int nSaltados=0,nPaso=0;      // nPaso: los que precedieron al cuadro que se dibuja ahora
 bool FrameGap(unsigned last) {
 	if (kNetGame) return false;
-	return unsigned(nCurrentFrame) < last || unsigned(nCurrentFrame) > last + 2;
+	return unsigned(nCurrentFrame) < last || unsigned(nCurrentFrame) > last + 2 + nPaso;
 }
 
 // 0038e: objetivo puro del cuadro actual, tambien para el viewport real.
@@ -269,6 +280,8 @@ std::vector<float> LightRowSpeed;
 std::vector<float> LightAmbCams, LightAmbXs, LightAmb;      // tabla de ambiente de los luchadores [cam][x][rgb]
 float fLightRef = 11846.75f;
 bool bLightRefl = true;      // v26e: light_reflections=0 con light_on=1 es el nivel MEDIA (sin los reflejos del piso)
+bool bModoEspera = false, bModoSale = false;      // v31: se acaba de elegir el modo 3D y su malla aun no esta; se acaba de elegir el 2D y falta su dibujo
+static void PodaLuz3d(const std::set<int>& quiere);
 bool bHdActors = true, bHdStage = true, bLightUser = true;      // v24c: menu de opciones (preferencias locales; sf2hd.ini)
 bool bMenuOpen = false; int nMenuSel = 0;
 float fFlare[3] = { 1.0f, 8.0f, 900.0f };      // v24d: destellos de lente (intensidad, elementos, caida fuera de cuadro)
@@ -281,11 +294,14 @@ std::vector<UINT32> LitBehind;      // v24q: escenario debajo de luchadores/efec
 static bool bLightAnyRefl = false;
 sf2hd::light_packet LitPacket;
 Sf2hdGpuLight GpuLight; bool bGpuLightValid = false;
+Sf2hdGpuLight GpuFx; bool bGpuFxValid = false; sf2hd::light_packet PlanoPacket;      // v31 modo 2D
 int nLightMapsLoaded = 0, nLightMapsRejected = 0;
 
 std::string DirOf(const std::string& path) { size_t s = path.find_last_of("/\\"); return s == std::string::npos ? std::string() : path.substr(0, s + 1); }
 std::string JsonText(const sf2hd::json::value* v) { return v && v->type == sf2hd::json::value::string_k ? v->text : std::string(); }
-std::uint8_t Ram8(void*, std::uint32_t address);      // v24y: (definida mas abajo) contador de cuadros de la ROM para los rayos
+std::uint8_t Ram8(void*, std::uint32_t address);
+#include "sf2hd_marcador.h"
+// v24y: (definida mas abajo) contador de cuadros de la ROM para los rayos
 double JsonNum(const sf2hd::json::value* v, double fallback) { return v && v->type == sf2hd::json::value::number_k ? v->number : fallback; }
 
 // SHA-256 de un archivo (CNG de Windows). Vacio si no se pudo leer.
@@ -828,7 +844,7 @@ static void LightStageWorker(std::shared_ptr<LightLoader> L, std::set<int> cfgs,
 	std::map<std::string, CacheBlob*> have_; std::set<std::string> seen; int misses = 0, total = 0;
 	auto keyOf = [](const LightRef& r) { return std::to_string(r.kind) + "|" + r.file; };
 	{ size_t k = 0; for (int i : cfgs) { Plan& p = plans[k++]; p.cfg = i; p.st = SourceStamp(LightDirs[i] + "luz.json"); p.cf = CacheName("luz-paquete-", LightDirs[i]); if (!CacheValid(p.cf, p.st)) L->slow = true; } }
-	for (auto& p : plans) { if (stop()) break; if (CacheRead(p.cf, p.st, p.blobs)) for (auto& c : p.blobs) have_.insert(std::make_pair(c.key, &c)); }
+	for (auto& p : plans) { if (stop()) break; std::set<std::string> pide; for (auto const& r : LightPackRefs[p.cfg]) pide.insert(keyOf(r)); if (CacheRead(p.cf, p.st, p.blobs, &pide)) for (auto& c : p.blobs) if (c.w > 0) have_.insert(std::make_pair(c.key, &c)); }
 	for (auto& p : plans) { auto const& refs = LightPackRefs[p.cfg]; total += int(refs.size()); p.fresh.resize(refs.size());
 		for (size_t k = 0; k < refs.size(); ++k) { std::string key = keyOf(refs[k]); if (have_.count(key) || !seen.insert(key).second) continue; p.miss.push_back(int(k)); ++misses; } }
 	if (misses) L->slow = true;
@@ -936,8 +952,9 @@ void LightResidencyTick()
 			char line[360]; _snprintf(line, sizeof(line), "sf2hd luz: carga por pelea lista en %.0f ms (cuadro %u): %s, %d configuraciones, personajes %03x, %d mapas, %d sustituciones (de la cache %d, decodificados %d); v25g mapas de dibujos sustituidos sin cargar %d",
 				r.ms, (unsigned)nCurrentFrame, w ? "luchadores" : (r.cfgs.empty() ? "escenario (sustituciones)" : "escenario"), (int)r.subs.size(), r.chars, r.n_maps, r.n_over, r.from_cache, r.decoded, r.skipped); line[sizeof(line) - 1] = 0; Log(NULL, line); } }
 	// Lo que quiere la pelea vigente
-	unsigned wc = pCompositor->light_want_chars(); std::set<int> wcfg;
-	for (size_t i = 0; i < LightConfigs.size(); ++i) if (!LightPackRefs[i].empty() && pCompositor->light_want_scene(LightConfigs[i]->scene)) wcfg.insert(int(i));
+	unsigned wc = bLightUser ? pCompositor->light_want_chars() : 0; std::set<int> wcfg;      // v31: en 2D, nada
+	for (size_t i = 0; i < LightConfigs.size(); ++i) if (bLightUser && !LightPackRefs[i].empty() && pCompositor->light_want_scene(LightConfigs[i]->scene)) wcfg.insert(int(i));
+	PodaLuz3d(wcfg);      // v31
 	if (wcfg != LightWantCfgs) { LightWantCfgs = wcfg; ++LightSubsGen; LightWantSince = GetTickCount64(); }
 	for (auto it = LightHaveSubs.begin(); it != LightHaveSubs.end(); ) { if (wcfg.count(*it)) { ++it; continue; }
 		for (auto const& o : LightOwnOverrides[*it]) pCompositor->drop_override(o.first);
@@ -965,6 +982,8 @@ static bool LightStageReady()
 // Constantes del sombreador para el cuadro descrito por LitPacket (ver luz.hlsl). Solo datos del cuadro actual.
 // v24t: color propio de cada poder para los sombreadores de Guile y Bison (c70..c85). Los azules del Hadouken (azul dominante) quedan
 // con w = 0 y el sombreador usa su HADO_BLUE de siempre: el Hadouken se ve igual que antes en esos escenarios.
+#include "sf2hd_stage3d_load.h"
+#include "sf2hd_modo2d.h"
 static void FillLightColors(const sf2hd::light_packet& pk, Sf2hdGpuLight& g)
 {
 	for (int i = 0; i < pk.nlights && i < 16; ++i) { const sf2hd::light_point& l = pk.lights[i];
@@ -990,6 +1009,8 @@ void FillGpuLight()
 			fputc('\n', pFxLog); } }
 	if (pk.pack >= 0 && pk.pack < (int)LightTops.size()) for (int r = 0; r < 3; ++r) for (int k = 0; k < 4; ++k) g.top[r][k] = LightTops[pk.pack][r][k];      // v24g
 	if (pk.pack >= 0 && pk.pack < (int)LightKinds.size() && LightKinds[pk.pack] != "guile") { if (LightKinds[pk.pack] == "fighters") for (int k = 0; k < 3; ++k) g.top[0][k] *= fTopBoost; if (g.top[0][3] < fTopFill) g.top[0][3] = fTopFill; g.top[2][1] = fTopPost; }      // v24u: B y post en luchadores y Bison (h62); Guile como la v24t (user)      // v24u: A mas notoria; B (anular el oscurecimiento hacia arriba) al menos light_top_fill
+	if (pk.pack >= 0 && pk.pack < (int)LightKinds.size() && LightKinds[pk.pack] == "bison") { g.top[2][2] = g.top[2][3] = 0; if (Stage3dFrame.on && Stage3dFrame.second && nStage3dReady >= 0 && nStage3dReady < (int)Stage3ds.size() && Stage3ds[nStage3dReady].second) { auto const& k = Stage3ds[nStage3dReady].second->who_back;
+		if (k[0] > 0) { g.top[2][2] = k[5] * k[3]; g.top[2][3] = 4 * (192.0f + (k[11] - (448.0f + Stage3dFrame.cam - Stage3ds[nStage3dReady].center) - 192.0f) * k[14]); } } }      // v31: "contra" del segundo round en Bison: fuerza y columna HD donde se ve el sol
 	if (pLightLog && pk.pack >= 0 && pk.pack < (int)LightKinds.size() && LightKinds[pk.pack] != "fighters") {      // v24t: diagnostico (Guile/Bison)
 		fprintf(pLightLog, "%u %s pack=%d poderes=%d |", (unsigned)nCurrentFrame, LightKinds[pk.pack].c_str(), pk.pack, pk.nlights);
 		for (int i = 0; i < pk.nlights && i < 16; ++i) fprintf(pLightLog, " %.0f,%.0f,%.2f,k%d", pk.lights[i].x, pk.lights[i].y, pk.lights[i].i, pk.lights[i].kind);
@@ -1027,22 +1048,30 @@ void FillGpuLight()
 				float z3[4] = { pk.shade_side[0], pk.shade_side[1], z.reb_i, z.reb_borde }; memcpy(g.zone[3], z3, sizeof(z3));
 				g.zone[5][3] = z.cielo_i; g.zone[6][3] = z.cielo_wrap;
 				float z7[4] = { z.filo_col[0] * z.filo_i, z.filo_col[1] * z.filo_i, z.filo_col[2] * z.filo_i, z.filo_ancho }; memcpy(g.zone[7], z7, sizeof(z7)); } }
-		if (d.rays) {      // v24y: rayos de Blanka: scroll REAL de S3, rowscroll de la fila 200 del piso y contador de cuadros de la ROM (sin estado)
+		if (Stage3dFrame.on && Stage3dFrame.second && nStage3dReady >= 0 && nStage3dReady < (int)Stage3ds.size() && Stage3ds[nStage3dReady].second) { auto const& w = *Stage3ds[nStage3dReady].second; for (int k = 0; k < 3; ++k) { g.c[1][k] *= w.who_amb[k]; g.c[3][k] *= w.who_sun[k]; g.c[4][k] *= w.who_rim[k]; g.zone[4][k] *= w.who_sun[k]; g.zone[6][k] *= w.who_amb[k]; g.zone[7][k] *= w.who_rim[k]; } if (w.who_ontop) for (int k = 0; k < 3; ++k) g.top[0][k] = w.who_top[k]; if (w.who_onturn) for (int k = 0; k < 3; ++k) g.top[1][k] = w.who_topdir[k]; if (w.who_fill >= 0) g.top[0][3] = w.who_fill; if (w.who_onsun) for (int k = 0; k < 3; ++k) g.c[2][k] = w.who_dir[k]; g.c[0][3] = w.who_body[0] - 1; g.c[1][3] = w.who_body[1] - 1; g.c[4][3] = w.who_body[2] - 1; if (w.who_back[0] > 0) { auto const& k = w.who_back; float q[2] = { 1, 1 }, side[2] = { k[1], k[1] }; if (k[12] > 0) for (int a = 0; a < 2; ++a) { const float cam = 448.0f + Stage3dFrame.cam - Stage3ds[nStage3dReady].center, dx = 192.0f + (k[11] - cam - 192.0f) * k[14] - (pk.actor_on[a] ? 0.125f * float(pk.actor_box[a][0] + pk.actor_box[a][2]) : 192.0f), n = dx / k[12], t = Stage3dFrame.time; side[a] = (std::max)(-1.0f, (std::min)(1.0f, dx / 90)); q[a] = (1 - k[13] * (0.5f + 0.5f * std::sin(t * 9.1f) * std::sin(t * 5.3f + 1))) / (1 + 3 * n * n); } const auto band = [&](int i) { return (std::max)(0.001f, k[5 + i] * k[3] - 0.2f); };  const float z[8][4] = { { q[0], q[1], 0, 1 }, { k[8], k[9], k[10], 0 }, { 1, 1, 1, 0 }, { side[0], side[1], 0, k[4] }, { k[5], k[6], k[7], k[2] }, { 0, 0, 1, 0 }, { 1, 1, 1, 0 }, { band(0), band(1), band(2), 15 } }; memcpy(g.zone, z, sizeof(z)); } }      // v31: segundo round: "contra" = contraluz de un lado (la franja ancha y el filo de la zona de sombra, en todo el piso). Lo demas: la luz del cuerpo, con el color de esa hora
+		const bool alba3d = Stage3dFrame.on && nStage3dReady >= 0 && nStage3dReady < (int)Stage3ds.size() && Stage3ds[nStage3dReady].sun.on && Stage3ds[nStage3dReady].sun.dawn;      // v31: con el escenario en 3D los rayos salen de su propio sol, no del mapa 2D
+		const bool mar3d = Stage3dFrame.on && nStage3dReady >= 0 && nStage3dReady < (int)Stage3ds.size() && Stage3ds[nStage3dReady].mar.on;      // v31: el escenario en 3D trae su propio mar
+		if (d.rays && !alba3d && !mar3d) {      // v24y: rayos de Blanka: scroll REAL de S3, rowscroll de la fila 200 del piso y contador de cuadros de la ROM (sin estado)
 			int fr = 200 - pk.s2y; fr = fr < 0 ? 0 : (fr > 223 ? 223 : fr); float Ln = sqrtf(d.ryL[0] * d.ryL[0] + d.ryL[1] * d.ryL[1] + d.ryL[2] * d.ryL[2]); if (Ln < 1e-6f) Ln = 1.0f;
 			float r0[4] = { 1.0f, float(pk.s3x), float(pk.s3y), pk.s2_row[fr] }, r1[4] = { float(Ram8(NULL, 0xff82f9)), d.rySol[0], d.rySol[1], d.ryCopa },
 				r2[4] = { d.ryU0, d.ryEsc, 0.0f, 0.0f }, r3[4] = { d.ryS3x0, d.ryS3yRef, d.ryFilaRef, d.ryYPiso }, r4[4] = { d.ryL[0] / Ln, d.ryL[1] / Ln, d.ryL[2] / Ln, d.ryNivel };
 			if (d.ryNivel > 3.25f) { float k = float(15 + 2 * pk.level) / 45.0f; r2[0] *= k; r2[1] *= k; r4[1] *= k; }      // v27: el mar del bonus se funde con la escena (nivel 15: k = 1 exacto); el de Ken (nivel 3) no pasa por aqui
+			if (Stage3dFrame.on && d.ryNivel > 1.5f && d.ryNivel < 2.5f && nStage3dReady >= 0 && nStage3dReady < (int)Stage3ds.size() && Stage3ds[nStage3dReady].pool) { const float K = 6000.0f; g.lights[0][1] += 1.25f * K; g.extra[2][1] += K; r3[1] += K; }      // v31: bano en 3D: el labio de la banera, 6000 px mas abajo (sin cascada, espuma ni vapor 2D: los pinta la malla); sol y rayos se quedan donde estaban
 			g.rays_on = 1; memcpy(g.rays[0], r0, sizeof(r0)); memcpy(g.rays[1], r1, sizeof(r1)); memcpy(g.rays[2], r2, sizeof(r2)); memcpy(g.rays[3], r3, sizeof(r3)); memcpy(g.rays[4], r4, sizeof(r4)); }
+		else if (d.rays) { g.rays[0][0] = -1.0f; g.rays[4][3] = d.ryNivel; }      // v31: los rayos los pone el sol 3D, pero los luchadores conservan su contraluz del amanecer (AMAN en luz.hlsl)
 		if (d.sun) {      // v24s: sol del Buda: posicion con el scroll REAL de S1 de este cuadro; centros de los luchadores para su contraluz
-			g.sun_on = 1; float s0[4] = { 1.0f, d.sunU - 4.0f * float(pk.s1x), d.sunV - 4.0f * float(pk.s1y), d.sunR }; memcpy(g.sun[0], s0, sizeof(s0));
+			const bool sol3d = Stage3dFrame.on && nStage3dReady >= 0 && nStage3dReady < (int)Stage3ds.size() && Stage3ds[nStage3dReady].sun.on;      // v31: con el escenario en 3D el sol sale de su propia escena
+			g.sun_on = 1; float s0[4] = { 1.0f, d.sunU - 4.0f * float(pk.s1x), sol3d ? -60000.0f : d.sunV - 4.0f * float(pk.s1y), d.sunR }; memcpy(g.sun[0], s0, sizeof(s0));      // fuera de cuadro no se dibuja, pero sun_on sigue: los luchadores conservan su contraluz
 			g.sun[1][0] = 4.0f * float(pk.s1x); g.sun[1][1] = 4.0f * float(pk.s1y);
 			for (int a = 0; a < 2; ++a) g.sun[2][a] = pk.actor_on[a] ? 0.5f * float(pk.actor_box[a][0] + pk.actor_box[a][2]) : 768.0f; }
 		if (d.rp && pk.refl_ok && (!LitBehind.empty() || d.rays)) {      // v24q: reflejo planar del piso mojado (o mar de Ken en MEDIA)
 			g.refl_on = 1; g.behind = LitBehind.empty() ? NULL : LitBehind.data();
 			float r0[4] = { 1.0f, float(pk.refl_ys), pk.refl_wrap ? 4.0f * float(pk.refl_period) : 0.0f, d.rpK }; memcpy(g.refl[0], r0, sizeof(r0));
 			float r1[4] = { d.rpStep, d.rpFade, d.rpBright, d.rpMax }; memcpy(g.refl[1], r1, sizeof(r1));
-			float r2[4] = { d.rpPuddle, d.rpLift, d.lrK, d.lrStep }; memcpy(g.refl[2], r2, sizeof(r2));
+			float r2[4] = { d.rpPuddle, d.rpLift, d.lrK, d.lrStep }; if (Stage3dFrame.on && nStage3dReady >= 0 && nStage3dReady < (int)Stage3ds.size() && Stage3ds[nStage3dReady].pool) r2[0] = 0.75f; memcpy(g.refl[2], r2, sizeof(r2));      // v31: bano en 3D: 0,777 pide enderezar el scroll por filas del dibujo 2D, y en la malla abria dientes de sierra
 			float r3[4] = { d.lrFade, d.lrMax, d.rpPool, d.lampPool }; memcpy(g.refl[3], r3, sizeof(r3));
+			if (Stage3dFrame.on && Stage3dHerdPose.n > 0) g.refl[0][3] = g.refl[3][2] = 0;      // v31: con animales en 3D el espejo y el charco de los poderes del piso 2D pintaban tambien sus patas, con un corte recto; la malla ya recibe esa luz
+			else if (Stage3dFrame.on && nStage3dReady >= 0 && nStage3dReady < (int)Stage3ds.size() && Stage3ds[nStage3dReady].puddle < 1) { g.refl[3][2] *= Stage3ds[nStage3dReady].puddle; g.refl[0][0] = 2; }      // v31: "luz" > "charco": el charco de los poderes se pinta sobre la pantalla con la forma del piso 2D (un rectangulo) y tapaba las puntas de las tejas; aqui el piso ya recibe la luz en la malla. 2 = que la sombra de los pies tampoco la reciba otra vez (luz.hlsl)
 			// eje de cada luchador: apoyado = su linea de plantas - 0,5 (el reflejo nace pegado a la planta); en el aire = el suelo
 			float G = 0; int ng = 0; for (int a = 0; a < 2; ++a) if (pk.actor_on[a] && pk.sole_y[a] > 0 && pk.grounded[a] >= 0.5f) { G += pk.sole_y[a]; ++ng; }
 			G = ng ? G / ng - 0.5f : (pk.ground_y > 0 ? pk.ground_y : 800.0f);
@@ -1102,6 +1131,7 @@ void FillGpuLight()
 	float c7[4] = { pk.nlights ? 1.6f * boost : 0.0f, 0.9f, bLightDebug ? 1.0f : 0.0f, 0.0f }; memcpy(g.c[7], c7, sizeof(c7));
 	float c8[4] = { 0.05f, 0.47f, 1.0f, fLightRef * 1.5625f }; memcpy(g.c[8], c8, sizeof(c8));
 	float c9[4] = { fFlare[0], fFlare[1], fFlare[2], 0.0f }; memcpy(g.c[9], c9, sizeof(c9));
+	if (Stage3dFrame.on && Stage3dFrame.second && nStage3dReady >= 0 && nStage3dReady < (int)Stage3ds.size() && Stage3ds[nStage3dReady].second) { auto const& w = *Stage3ds[nStage3dReady].second; for (int k = 0; k < 3; ++k) { g.c[4][k] *= w.who_amb[k]; g.c[5][k] *= w.who_amb[k]; } g.c[2][2] = w.who_rim[0] - 1; g.c[7][3] = w.who_rim[1] - 1; g.c[9][3] = w.who_rim[2] - 1; if (w.who_ontop) for (int k = 0; k < 3; ++k) g.top[0][k] = w.who_top[k]; if (w.who_onturn) for (int k = 0; k < 3; ++k) g.top[1][k] = w.who_topdir[k]; if (w.who_fill >= 0) g.top[0][3] = w.who_fill; }      // v31: en el paquete de Guile el color del borde va escrito en el sombreador: 1 + estas tres lo cambian (0 = igual)
 	g.nlights = pk.nlights;
 	for (int i = 0; i < pk.nlights && i < 16; ++i) { g.lights[i][0] = 1.25f * pk.lights[i].x; g.lights[i][1] = 1.25f * pk.lights[i].y - 20.0f; g.lights[i][2] = pk.lights[i].i; g.lights[i][3] = pk.lights[i].rel; }
 	FillLightColors(pk, g);      // v24t
@@ -1181,8 +1211,7 @@ void Initialise()
 	// v24c: menu de opciones HD (Alt+F12). Solo presentacion; por defecto todo HD y luz encendida.
 	bHdActors = atoi(Setting("SF2HD_HD_ACTORS", "hd_actors", "1").c_str()) != 0;
 	bHdStage = atoi(Setting("SF2HD_HD_STAGE", "hd_stage", "1").c_str()) != 0;
-	bLightUser = atoi(Setting("SF2HD_LIGHT_ON", "light_on", "1").c_str()) != 0;
-	bLightRefl = atoi(Setting("SF2HD_LIGHT_REFLECTIONS", "light_reflections", "1").c_str()) != 0;
+	bLightUser = ModoAlArrancar(); { const char* e = getenv("SF2HD_LIGHT_REFLECTIONS"); bLightRefl = !e || !*e || atoi(e) != 0; }      // v31: mode_3d; el modo 3D va siempre con la luz en ALTA
 	nFadeFrames = atoi(Setting("SF2HD_VIEW_FADE", "view_fade_frames", "24").c_str());
 	if (nFadeFrames < 0 || nFadeFrames > 30) nFadeFrames = 24;
 	nHdMix = nView == 2 ? 0 : nFadeFrames;
@@ -1254,7 +1283,7 @@ void Initialise()
 	loaded->set_mirror_fix(atoi(Setting("SF2HD_MIRROR_FIX", "mirror_fix", "1").c_str()) != 0);
 	// v24 LUZ (prueba): light_pack=sf2hd/<paquete>/luz.json activa el escenario por capas iluminado en la GPU (solo con el
 	// blitter DirectX9 Alt). light_maps=<index.json>[;...] anade mapas de normales de luchadores. Sin light_pack = v23J.
-	LoadLight(); phase("luz apuntada");
+	if (bLightUser) CargaModo3d(NULL); CargaPlano(); phase(bLightUser ? "modo 3D: luz y escenarios apuntados" : "modo 2D: sin luz ni escenarios 3D");      // v31
 	if (nLoadLightTotal <= 0 || nLoadLightDone < nLoadLightTotal) { nLoadLightTotal = 1; nLoadLightDone = 1; }      // v25e: fase terminada
 	for (auto& c : LightConfigs) if (c->on) loaded->set_light(c);      // v24f: todos los paquetes
 	// v23d (presentation only): scene_majority=1 paints the majority variant of a stage animation in the frames where the game has
@@ -1393,6 +1422,7 @@ void Convert(const UINT8* source, INT32 pitch, UINT32* argb, bool keyed, INT32 x
 	}
 }
 
+#include "sf2hd_ancha.h"      // v31: 16:9 fuera de la pelea
 bool RenderPlane(void*, int kind, int a, int b, std::uint32_t* argb)
 {
 	INT32 pitch = sf2hd::NATIVE_W * nBurnBpp;
@@ -1555,7 +1585,7 @@ static bool GloboState()
 	auto b = [](unsigned a) { return int(Ram8(NULL, a)); }; auto w = [&](unsigned a) { return b(a) << 8 | b(a + 1); };
 	static const short at[12][2] = { { 190, 171 }, { 196, 179 }, { 300, 140 }, { 279, 172 }, { 274, 187 }, { 174, 182 }, { 136, 191 }, { 146, 163 }, { 160, 160 }, { 164, 164 }, { 259, 176 }, { 78, 182 } };		// punto nativo de cada personaje en el mapa del juego
 	const int g = w(0xff8000), r = w(0xff8004), m = w(0xff8008), sub = w(0xff800c); const bool people = b(0xff864c) || b(0xff894c), demo = b(0xff82d6) != 0;
-	const bool pick = g == 2 && (r == 0 || (r == 12 && m == 6)), between = g == 2 && r == 4 && m <= 2; Globo.on = 0; Globo.wide = nView == 1; Globo.frame = nCurrentFrame; Globo.light = 1;
+	const bool pick = g == 2 && (r == 0 || (r == 12 && m == 6)), between = g == 2 && r == 4 && m <= 2; Globo.on = 0; Globo.wide = Sf2hdAncha(); Sf2hdTituloMira(g, r); Globo.frame = nCurrentFrame; Globo.light = 1;
 	Globo.warm = !demo && nView != 2 && (g == 4 || (people && (g == 0 || (g == 2 && (r == 0 || r == 10 || r == 12 || (r == 8 && m >= 12) || (r == 4 && (m < 4 || (m == 18 && sub >= 2))))))));
 	if (demo || !people || !(pick || between)) return false;
 	for (int i = 0; i < 2; ++i) { const unsigned p = i * 0x300u; Globo.human[i] = b(0xff864c + p) != 0; Globo.cursor[i] = b(0xff864f + p); if (Globo.cursor[i] > 11) Globo.human[i] = 0, Globo.cursor[i] = 0; Globo.chosen[i] = b(0xff866a + p) || b(0xff864d + p);
@@ -1581,11 +1611,15 @@ static bool GloboState()
 static int nSkipWhy = 0;
 // v30 (SF2HD v1.0.6): apunta el color de los Hadouken mientras vuelan y los estallidos de choque/bloqueo
 static unsigned nProyAzules = 0, nProyViejas = 0;
-static sf2hd::fx::notas ProyNotas;
+static sf2hd::fx::huellas PiesNotas;      // v31: ver core/sf2hd_salpica.h
+static sf2hd::fx::combos Combos;      // CONTADOR DE COMBOS: ver core/sf2hd_combo.h
+static sf2hd::fx::notas ProyNotas;      // v30h: en que cuadro revento cada proyectil
 void Sf2hdProyectiles(const unsigned char* ram)
 {
 	if (ram == NULL) return;
 	sf2hd::fx::apuntar([ram](unsigned a) { return int(ram[(a & 0xffff) ^ 1]); }, ProyNotas);
+	sf2hd::fx::apuntar_pies([ram](unsigned a) { return int(ram[(a & 0xffff) ^ 1]); }, PiesNotas);
+	sf2hd::fx::apuntar_combo([ram](unsigned a) { return int(ram[(a & 0xffff) ^ 1]); }, Combos);
 	for (int k = 0; k < 8; k++) {
 		const unsigned s = 0x98b6u - unsigned(k) * 0xc0u; if (!ram[s ^ 1]) continue;
 		const unsigned dueno = (unsigned(ram[(s + 0x26) ^ 1]) << 8) | ram[(s + 0x27) ^ 1]; if (dueno != 0x83be && dueno != 0x86be) continue;
@@ -1595,10 +1629,17 @@ void Sf2hdProyectiles(const unsigned char* ram)
 	}
 }
 
+// CONTADOR DE COMBOS: lo que toca ensenar de quien pega (0 = 1P): golpes, dano y cuadros desde que salio. Falso si no hay nada
+int Sf2hdCombo(int j, int* n, int* d, int* t)
+{
+	if (!Combos.hay || !Combos.h[Combos.F].hay || strcmp(BurnDrvGetTextA(DRV_NAME), "sf2ce") != 0) return 0;
+	const sf2hd::fx::combo& c = Combos.h[Combos.F].c[j & 1]; if (c.rn < 2 || c.edad >= 250) return 0; *n = c.rn; *d = c.rdano; *t = c.edad; return 1;
+}
+
 void Sf2hdFrameHook()
 {
-	++drawSerial; nSkipWhy = 1;
-	bFrameValid = false; bViewValid = false; bWideFrame = false; bGpuLightValid = false; bGloboFrame = false; Globo.on = 0;
+	++drawSerial; nSkipWhy = 1; nPaso = nSaltados; nSaltados = 0;
+	bFrameValid = false; bViewValid = false; bWideFrame = false; bGpuLightValid = false; bGpuFxValid = false; bGloboFrame = false; Globo.on = 0;
 	fFrameAnchor=fViewAnchor;fFollowHeight=0;fFollowHead=224;nFollowActor=-1;
 	fFollowLowHeight=0;fFollowFeet=0;fFollowRenderY=0;nFollowCount=0; // 0038d: desde cero CADA cuadro
 	if (pBurnDraw == NULL || Cps != 1) return;
@@ -1613,7 +1654,7 @@ void Sf2hdFrameHook()
 	// guardar en el ini) y SF2HD_TEST_MENU_OPEN="a-b" muestra el menu en ese tramo. Preferencias de presentacion, no estado.
 	{ static const char* ms = getenv("SF2HD_TEST_MENU"); static const char* mo = getenv("SF2HD_TEST_MENU_OPEN");
 	  if (ms) for (const char* p = ms; *p; ) { int fr = atoi(p); const char* c = strchr(p, ':'); if (!c) break;
-		if (fr == (int)nCurrentFrame) { if (c[1] == 'p') bHdActors = !bHdActors; else if (c[1] == 'f') bHdStage = !bHdStage; else if (c[1] == 'l') bLightUser = !bLightUser; else if (c[1] == 'v') { nView = (nView + 1) % 3; bViewValid = false; } }
+		if (fr == (int)nCurrentFrame) { if (c[1] == 'p') bHdActors = !bHdActors; else if (c[1] == 'f') bHdStage = !bHdStage; else if (c[1] == 'l') CambiaModo(); else if (c[1] == 'v') { nView = (nView + 1) % 3; bViewValid = false; } }
 		const char* nx = strchr(c, ','); if (!nx) break; p = nx + 1; }
 	  if (mo) { int a = atoi(mo); const char* d = strchr(mo, '-'); int b = d ? atoi(d + 1) : a; bMenuOpen = (int)nCurrentFrame >= a && (int)nCurrentFrame <= b; } }
 	double perfHook=Sf2hdPerfNow(),perfPhase=0;
@@ -1692,6 +1733,7 @@ void Sf2hdFrameHook()
 	for (INT32 i = 0; i < 4; i++) source.layer_order[i] = order[i];
 	source.backdrop_argb = nBurnBpp == 2 ? Lut16[CpsPal[0xbff ^ 15] & 0xffff] : ToArgb(CpsPal[0xbff ^ 15]);
 	source.native_argb = bNeedNative ? &NativeFrame[0] : NULL;
+	Sf2hdProyectiles(CpsRamFF); source.proy_azules = nProyAzules; source.proy_viejas = nProyViejas; source.proy_notas = &ProyNotas; source.pies = &PiesNotas;
 	source.ram8 = Ram8; source.render_plane = RenderPlane; source.render_plane_rect = RenderPlaneRect;
 	source.tilemap_cell = TilemapCell; source.plane_color = PlaneColor;
 	source.guard_lag_frames = nGuardLag;
@@ -1724,6 +1766,8 @@ void Sf2hdFrameHook()
 
 	// Which art must be in memory (the two fighters and the stage read from work RAM). Presentation policy only.
 	if (!bPlain) pCompositor->update_residency(source);
+	if (!bPlain) ModoTick();
+	if (!bPlain) Stage3dTick();      // v31
 	if (!bPlain) LightResidencyTick();      // v24p: datos de luz de la pelea vigente
 	MemReport();      // v25g: solo diagnostico
 	if (pCycleLog) { static int written = -1; if (written != pCompositor->pose_count()) {
@@ -1753,13 +1797,14 @@ void Sf2hdFrameHook()
     bool planeReady=(nView==1 || (nFadeFrames>0 && nZoomMix>1)) && viewFight;
     if(planeReady) {WorldFrame.resize(HdFrame.size());HudPlane.resize(HdFrame.size());source.view_plane=1;source.view_hud=HudPlane.data();source.view_hud_rows=HudRows;}
     // v24 LUZ: solo en las vistas limpias (HD 4:3 o 16:9 sin fundido entre vistas) y con el blitter listo.
+    MarcadorArma(source, (viewFight || (arcade && vg == 2 && vr == 4 && (vm == 6 || (vm == 8 && vs < 4)))) && (nFadeFrames == 0 ? nView != 2 : nHdMix == nFadeFrames) && !bSplit && !bVerify, arcade && vg == 2 && vr == 4 && (vm == 6 || (vm == 8 && vs < 4))); source.obj_hide = Marcador.on ? MarcadorHide : NULL;      // MARCADOR NUEVO: lee y esconde los textos de arriba
     bool viewClean = nFadeFrames == 0 ? nView != 2 : (nHdMix == nFadeFrames && (nZoomMix == 0 || nZoomMix == nFadeFrames));
-    bool litWant = LightAnyOn() && nSf2hdLightGpuReady && viewClean && !bSplit && bLightUser && bHdStage;
-    const bool stageReady = LightStageReady(); bool litOn = litWant && stageReady;      // v25y carga-rapida: sin las sustituciones del escenario, el cuadro sale como con la luz apagada
+    bool litWant = LightAnyOn() && nSf2hdLightGpuReady && viewClean && !bSplit && bLightUser && bHdStage && nStage3dWant >= 0;      // v31: sin malla (la tarjeta no puede, falta un archivo) ese escenario va plano
+    const bool stageReady = LightStageReady(); bool litOn = litWant && stageReady && nStage3dWant == nStage3dReady;      // v25y carga-rapida: sin las sustituciones del escenario, el cuadro sale como con la luz apagada
     // v24p: con la luz encendida, el original de cada textura de escena sustituida no hace falta en memoria (lo suelta el nucleo)
     // v25y carga-rapida: 2 = luz lista (los originales sobran); 1 = las sustituciones llegan enseguida de la cache (no se piden los originales; un segundo de plazo);
     // 0 = se cargan los originales: luz apagada, o las sustituciones tardan (hay que decodificarlas o el disco esta ocupado) y mientras se ve el HD sin luz.
-    { static unsigned lastGen = 0; static int lastMode = -1; const int mode = litOn ? 2 : (litWant && pStageLoader && !pStageLoader->slow && GetTickCount64() - LightWantSince < 1000 ? 1 : 0);
+    { static unsigned lastGen = 0; static int lastMode = -1; const int mode = litWant && stageReady ? 2 : (litWant && pStageLoader && !pStageLoader->slow && GetTickCount64() - LightWantSince < 1000 ? 1 : 0);
       if (LightSubsGen != lastGen || mode != lastMode) { std::set<std::string> subs, have;
         if (mode) for (int i : LightWantCfgs) for (auto const& r : LightPackRefs[i]) if (r.kind == 0) subs.insert(r.key);
         if (mode == 2) for (auto const& kv : LightOwnOverrides) for (auto const& o : kv.second) have.insert(o.first);
@@ -1767,16 +1812,22 @@ void Sf2hdFrameHook()
     pCompositor->set_presentation(bHdActors, bHdStage);      // v24c: menu de opciones
     const bool globoWant = GloboState() && viewClean && !bSplit && !bVerify && bHdStage; if (globoWant) source.view_plane = 3;      // v27 globo: si el mapa HD no esta en este cuadro, compose lo trata como un cuadro normal
     const bool litShow = litOn && (nView == 0 || planeReady);      // v27: en 16:9, una pantalla en encuadre 4:3 (prologo de un final) se ensena sin sombreador: el nucleo tiene que pintar tambien el fondo
+    source.plano = litShow ? NULL : pPlano.get(); source.plano_out = source.plano ? &PlanoPacket : NULL; PlanoPacket.valid = false;      // v31 modo 2D
     if (litShow) { LitAux.resize(size_t(sf2hd::HD_W) * sf2hd::HD_H); source.lit_aux = LitAux.data(); source.lit_packet = &LitPacket;
       if (bLightAnyRefl && bLightRefl) { LitBehind.resize(size_t(sf2hd::HD_W) * sf2hd::HD_H); source.lit_behind = LitBehind.data(); } }
     // v25y FASE 4 y 5: pinta la tarjeta solo si nadie va a leer los lienzos de aqui: vista limpia, sin fundido, sin diagnosticos. Con la luz encendida, solo si el cuadro
     // va a salir iluminado (4:3, o 16:9 de una pelea reconocida): las demas combinaciones ensenan el lienzo sin sombreador
     static const bool readers = getenv("SF2HD_HASH_LOG") != NULL, dumpToo = getenv("SF2HD_DUMP_GPU") != NULL;
+    // v31: el escenario en 3D va debajo en la tarjeta: solo si lo que se ve es el lienzo tal cual (ni mezcla con el original, ni comparacion, ni mapa)
+    Stage3dFrame.on = false; source.stage3d_out = NULL; source.stage3d = NULL;
+    if (nStage3dWant >= 0 && nStage3dWant == nStage3dReady && nView != 2 && (nFadeFrames == 0 || nHdMix == nFadeFrames) && !bSplit && !bVerify && !globoWant) { source.stage3d = &Stage3ds[nStage3dWant].core; source.stage3d_out = &Stage3dFrame; source.stage3d_time = Stage3dTime(Stage3ds[nStage3dWant]); Stage3dHerdTick(Stage3ds[nStage3dWant], source.stage3d_time); Stage3dSignsTick(Stage3ds[nStage3dWant], float(source.stage3d_time)); Stage3dCarTick(Stage3ds[nStage3dWant]); Stage3dCarLook(Stage3ds[nStage3dWant], source.stage3d_off, source.stage3d_put); }
     bFrameOnGpu = false; source.gpu = bGpuCheck ? sf2hd::GPU_CHECK : (bGpuCompose && !bSplit && !readers && (!dumpFrame || dumpToo) && nView != 2 && (nFadeFrames == 0 || nHdMix == nFadeFrames)) ? sf2hd::GPU_SHOW : sf2hd::GPU_OFF;
     perfPhase=Sf2hdPerfNow();
     bool presented = !bPlain && pCompositor->compose(source, planeReady ? WorldFrame.data() : &HdFrame[0], result);
     source.view_plane=0;source.view_hud=NULL;
-    source.lit_aux=NULL;source.lit_packet=NULL;source.lit_behind=NULL;
+    source.lit_aux=NULL;source.lit_packet=NULL;source.lit_behind=NULL;source.plano=NULL;source.plano_out=NULL;
+    source.stage3d=NULL;source.stage3d_out=NULL;bStage3dShown=presented && Stage3dFrame.on;      // v31: solo la composicion principal
+    Sf2hdRainSoundFrame(bStage3dShown && Stage3dFrame.rain && nStage3dWant >= 0 && Stage3ds[nStage3dWant].rain.on, Stage3dFrame.time);
     bFrameOnGpu = result.on_gpu; if (source.gpu == sf2hd::GPU_SHOW) source.gpu = sf2hd::GPU_OFF;      // v25y FASE 4: solo la composicion principal
     bool litFrame = litShow && presented && LitPacket.valid;
     bGloboFrame = presented && result.map_out; Globo.on = bGloboFrame ? 1 : 0; Globo.light = result.map_out ? float(15 + 2 * result.map_level) / 45.0f : 1.0f;      // v27 globo
@@ -2018,6 +2069,7 @@ void Sf2hdFrameHook()
 
 	// v24 LUZ: constantes del sombreador para el cuadro que se va a presentar (HdFrame en 4:3 o WorldFrame en 16:9).
 	if (litFrame && (bViewValid ? bWideFrame : true)) { FillGpuLight(); bGpuLightValid = true; }
+	else if (presented && bFrameOnGpu && PlanoPacket.valid && PlanoPacket.fx.nquads + PlanoPacket.fx.ndips > 0) { FillGpuFx(); bGpuFxValid = true; }      // v31 modo 2D
 	if (litFrame && !szDumpDir.empty() && nDumpEvery>0 && (INT32)nCurrentFrame>=nDumpFrom && (INT32)nCurrentFrame<=nDumpTo && nCurrentFrame%nDumpEvery==0) {
 		FILE* f=fopen((szDumpDir+"/light.txt").c_str(),"a");
 		if(f){ fprintf(f,"%u gpu %d s1 %d %d s2y %d s3 %d %d row0 %.0f row100 %.0f row200 %.0f row223 %.0f cam %.2f level %d lights %d boost %.2f pool %.1f newer %d maps %d fxbox %d %d %d %d sombra %.3f %.3f\n",(unsigned)nCurrentFrame,(int)bGpuLightValid,
@@ -2144,9 +2196,7 @@ static void MenuToggleSel(int dir)
 {
 	if (nMenuSel == 0) { bHdActors = !bHdActors; SaveOption("hd_actors", bHdActors); }
 	else if (nMenuSel == 1) { bHdStage = !bHdStage; SaveOption("hd_stage", bHdStage); }
-	else {      // v26e: ALTA -> MEDIA -> APAGADA (izquierda, al reves)
-		int level = ((bLightUser ? (bLightRefl ? 0 : 1) : 2) + dir + 3) % 3; bLightUser = level != 2; SaveOption("light_on", bLightUser);
-		if (bLightUser) { bLightRefl = level == 0; SaveOption("light_reflections", bLightRefl); } }
+	else { CambiaModo(); SaveOption("mode_3d", ModoVisto()); } (void)dir;      // v31: 3D <-> 2D
 	bMenuRedraw = true;
 }
 int Sf2hdMenuPadTick(int up, int down, int left, int right, int ok, int back, int start, int canPause)
@@ -2162,7 +2212,7 @@ int Sf2hdMenuPadTick(int up, int down, int left, int right, int ok, int back, in
 	static const bool padMenu = getenv("SF2HD_TEST_PAD_MENU") != NULL;
 	if (padMenu && start) { if (++nMenuStartHeld >= 60 && !bMenuStartLatch) { bMenuStartLatch = true; bMenuOpen = !bMenuOpen; if (!bMenuOpen) bMenuReleaseWait = true; } }
 	else { nMenuStartHeld = 0; bMenuStartLatch = false; }
-	if (padMenu && bMenuOpen && !start) {
+	if ((padMenu || nMenuCanPause) && bMenuOpen && !start) {		// v31: abrirlo sigue siendo cosa del teclado, pero ya abierto (y con el juego detenido) tambien se maneja con el mando
 		if (edge & 1) nMenuSel = (nMenuSel + 2) % 3;
 		if (edge & 2) nMenuSel = (nMenuSel + 1) % 3;
 		if (edge & (4 | 8 | 16)) MenuToggleSel();
@@ -2185,24 +2235,31 @@ int Sf2hdMenuIsOpen() { return bMenuOpen ? 1 : 0; }
 // (fondos originales o salida de video sin sombreador).
 int Sf2hdMenuState(int* sel, int* actors, int* stage, int* light, int* lightAvail)
 {
-	*sel = nMenuSel; *actors = bHdActors; *stage = bHdStage; *light = bLightUser ? (bLightRefl ? 2 : 1) : 0;      // v26e: 2 alta, 1 media, 0 apagada
+	*sel = nMenuSel; *actors = bHdActors; *stage = bHdStage; *light = ModoVisto() ? 1 : 0;      // v31: 1 = 3D, 0 = 2D
 	
-	*lightAvail = (LightAnyOn() && nSf2hdLightGpuReady) ? 1 : 0;
+	*lightAvail = !bLightUser || bModoEspera || (LightAnyOn() && nSf2hdLightGpuReady) ? 1 : 0;
 	return bMenuOpen ? 1 : 0;
 }
 
 // v24 LUZ: interfaz con el blitter D3D9 (sf2hd_light_gpu.h).
+const Sf2hdGpuLight* Sf2hdGetFx() { return (bGpuFxValid && bEnabled && !bRanked && nFrameDriver == nBurnDrvActive) ? &GpuFx : NULL; }      // v31 modo 2D
+int Sf2hdAguaN() { return bInitialised ? (int)Aguas.size() : 0; }
+const Sf2hdAgua* Sf2hdAguaAt(int i) { return i >= 0 && i < (int)Aguas.size() ? &Aguas[i] : NULL; }
+const char* Sf2hdAguaShader() { return szAguaShader.c_str(); }
+bool Sf2hdAguaHaceFalta(int i) { return pCompositor && pPlano && i < (int)pPlano->aguas.size() && (!bLightUser || nStage3dWant < 0) && pCompositor->light_want_scene(pPlano->aguas[i].scene); }
 const Sf2hdGpuLight* Sf2hdGetLight() { return (bGpuLightValid && bEnabled && !bRanked && nFrameDriver == nBurnDrvActive) ? &GpuLight : NULL; }
 int Sf2hdLightReflections() { return bLightRefl ? 1 : 0; }
 const char* Sf2hdLightPackDir() { return (bInitialised && LightAnyOn()) ? szLightDir.c_str() : NULL; }
 // v24f: paquetes para el blitter (indice = light_packet::pack)
-int Sf2hdLightPackCount() { return bInitialised ? (int)LightConfigs.size() : 0; }
+int Sf2hdLightPackCount() { return bInitialised && bLightUser ? (int)LightConfigs.size() : 0; }
+int Sf2hdModo3d() { return bLightUser ? 1 : 0; }      // v31
 const char* Sf2hdLightPackDirAt(int i) { return i >= 0 && i < (int)LightDirs.size() && LightConfigs[i]->on ? LightDirs[i].c_str() : NULL; }
 const char* Sf2hdLightPackKind(int i) { return i >= 0 && i < (int)LightKinds.size() ? LightKinds[i].c_str() : ""; }
 const char* Sf2hdLightSunMap(int i) { return i >= 0 && i < (int)LightMains.size() && LightMains[i].sun ? LightMains[i].sunMap.c_str() : NULL; }
 const char* Sf2hdLightSunLut(int i) { return i >= 0 && i < (int)LightMains.size() && LightMains[i].sun ? LightMains[i].sunLut.c_str() : NULL; }
 const char* Sf2hdLightFxShader() { return (bInitialised && !szFxShader.empty()) ? szFxShader.c_str() : NULL; }
 const char* Sf2hdLightRaysMap(int i) { return i >= 0 && i < (int)LightMains.size() && LightMains[i].rays && !LightMains[i].raysMap.empty() ? LightMains[i].raysMap.c_str() : NULL; }
+float Sf2hdLightRaysLevel(int i) { return i >= 0 && i < (int)LightMains.size() ? LightMains[i].ryNivel : 0.0f; }      // v30f: 1 = Blanka, 2 = Honda, 3 o mas = mar
 const char* Sf2hdLightReflMap(int i) { return i >= 0 && i < (int)LightMains.size() && LightMains[i].rp && !LightMains[i].rpMap.empty() ? LightMains[i].rpMap.c_str() : NULL; }
 // v25y FASE 3: almacen de texturas en la tarjeta. Lo llama solo el blitter (sf2hd_store_gpu.h), en el hilo de video.
 bool Sf2hdStoreOn() { return bGpuStore && pCompositor != NULL; }
@@ -2211,6 +2268,28 @@ void Sf2hdStoreAccess(sf2hd::store_fn fn, void* user) { if (Sf2hdStoreOn()) pCom
 int Sf2hdGpuWanted() { return Sf2hdStoreOn() && (bGpuCompose || bGpuCheck) ? 1 : 0; }
 void Sf2hdGpuPainter(const sf2hd::gpu_painter* p) { if (pCompositor) pCompositor->set_gpu_painter(p); }
 bool Sf2hdFrameOnGpu() { return bFrameOnGpu; }
+void Sf2hdVideoNote(const char* text) { Log(NULL, (std::string("sf2hd: video: ") + text).c_str()); }
+// v31: escenario en 3D (sf2hd_stage3d.h). Lo llama el blitter, en el hilo de video (menos Sf2hdStage3dRead).
+const Sf2hdStage3d* Sf2hdStage3dWanted(int* index) { *index = nStage3dWant; return nStage3dWant >= 0 && nStage3dWant < (int)Stage3ds.size() ? &Stage3ds[nStage3dWant] : NULL; }
+void Sf2hdStage3dState(int index, int state, const char* text) {
+	if (index < 0 || index >= (int)Stage3ds.size()) return; if (state > 0) nStage3dReady = index; else if (nStage3dReady == index) nStage3dReady = -1; if (state < 0) Stage3ds[index].bad = true;
+	if (text) Log(NULL, ("sf2hd: escenario 3D " + Stage3ds[index].name + ": " + text).c_str()); }
+void Sf2hdStage3dRead(const Sf2hdStage3d& d, Sf2hdStage3dData& o) {
+	LARGE_INTEGER a, b, f; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&a); o.ok = true; o.files.resize(d.files.size());
+	if (!ReadBlob(NULL, (d.dir + d.mesh).c_str(), o.mesh)) { o.ok = false; o.error = "falta " + d.mesh; }
+	for (size_t i = 0; i < d.files.size() && o.ok; ++i) if (!ReadBlob(NULL, (d.dir + d.files[i]).c_str(), o.files[i])) { o.ok = false; o.error = "falta " + d.files[i]; }
+	if (d.body.on && o.ok && !ReadBlob(NULL, (d.dir + d.body.file).c_str(), o.path)) o.path.clear();      // sin el, solo falta lo que se desliza
+	if (d.herd.on && o.ok) { std::vector<unsigned char> f; o.herd = std::make_shared<sf2hd::manada>(); if (!ReadBlob(NULL, (d.dir + d.herd.file).c_str(), f) || !o.herd->load(f)) { o.ok = false; o.error = "falta o no vale " + d.herd.file; } }      // sin los animales, mejor el 2D entero
+	QueryPerformanceCounter(&b); o.ms = double(b.QuadPart - a.QuadPart) * 1000.0 / double(f.QuadPart); }
+const sf2hd::stage3d_frame* Sf2hdStage3dFrame() { return bStage3dShown && Stage3dFrame.on ? &Stage3dFrame : NULL; }
+void Sf2hdStage3dHerdUse(const std::shared_ptr<sf2hd::manada>& m) { Stage3dHerdData = m; Stage3dHerdPose.n = Stage3dHerdPose.nspots = 0; }
+const Sf2hdStage3dSigns& Sf2hdStage3dSignsNow() { return Stage3dSigns; }
+const Sf2hdStage3dCarPose* Sf2hdStage3dCarNow() { return Stage3dCar.on ? &Stage3dCar : NULL; }
+const Sf2hdStage3dHerdPose* Sf2hdStage3dHerdNow() { return Stage3dHerdPose.n > 0 ? &Stage3dHerdPose : NULL; }
+int Sf2hdStage3dCount() { return (int)Stage3ds.size(); }
+int Sf2hdStage3dSamples() { return nStage3dSamples; }
+int Sf2hdStage3dFine() { return nStage3dFine; }
+bool Sf2hdStage3dMirror() { return bLightUser && bLightRefl; }
 void Sf2hdStoreLog(const char* text) { Log(NULL, (std::string("sf2hd: almacen de texturas: ") + text).c_str()); }
 void Sf2hdStoreOff(const char* why) { if (!bGpuStore) return; bGpuStore = false; if (pCompositor) pCompositor->store_enable(false); Sf2hdStoreLog((std::string("APAGADO, el juego sigue por el procesador: ") + why).c_str()); }
 void Sf2hdNetLog(const char* text) { Log(NULL, (std::string("sf2hd: fightcade: ") + text).c_str()); }
@@ -2317,7 +2396,7 @@ const Sf2hdCine* Sf2hdCineGet() {
 	if (!bEnabled || bRanked || !pCompositor || nView == 2 || nFrameDriver != nBurnDrvActive || strcmp(BurnDrvGetTextA(DRV_NAME), "sf2ce")) { c.scene = 0; return NULL; }
 	const int g = Ram8(NULL, 0xff8000) << 8 | Ram8(NULL, 0xff8001), r = Ram8(NULL, 0xff8004) << 8 | Ram8(NULL, 0xff8005), m = Ram8(NULL, 0xff8008) << 8 | Ram8(NULL, 0xff8009), sub = Ram8(NULL, 0xff800c) << 8 | Ram8(NULL, 0xff800d);
 	const bool game = g == 2 && !Ram8(NULL, 0xff82d6), vs = game && r == 4 && m == 4; const unsigned now = nCurrentFrame;
-	int id[2] = { Ram8(NULL, 0xff864f), Ram8(NULL, 0xff894f) }; c.alt[0] = Ram8(NULL, 0xff8672) != 0; c.alt[1] = Ram8(NULL, 0xff8972) != 0; c.wide = nView == 1;
+	int id[2] = { Ram8(NULL, 0xff864f), Ram8(NULL, 0xff894f) }; c.alt[0] = Ram8(NULL, 0xff8672) != 0; c.alt[1] = Ram8(NULL, 0xff8972) != 0; c.wide = Sf2hdAncha();
 	if (id[0] == id[1] && c.alt[0] == c.alt[1]) c.alt[Ram8(NULL, 0xff894c) && !Ram8(NULL, 0xff864c) ? 0 : 1] ^= 1;		// mismo personaje: el rival lleva el otro traje
 	if (vs && id[0] < 12 && id[1] < 12) {
 		if (!c.scene || now < start) { start = now; outAt = 0; } c.scene = 1; c.ch[0] = id[0]; c.ch[1] = id[1]; c.t = int(now - start);
@@ -2331,6 +2410,11 @@ const Sf2hdCine* Sf2hdCineGet() {
 	} else if (!(game && r == 4 && m < 4)) { c.warm[0] = c.warm[1] = -1; seen[0] = seen[1] = -1; }
 	return &c;
 }
+#include "sf2hd_portada.h"
+#include "sf2hd_consejo.h"      // v31: recordatorio del primer round
+#include "sf2hd_portada_get.h"      // v31: portada en 16:9
+#include "sf2hd_final_get.h"      // v30: derrota y Continue
+unsigned Sf2hdTituloFondo() { return bEnabled && !bRanked && pCompositor && nView != 2 && nFrameDriver == nBurnDrvActive ? nTituloFondo : 0; }
 int Sf2hdWideWanted() { return bEnabled && !bRanked && nView==1; }
 int Sf2hdLuaCrisp() { return bEnabled && !bRanked && pCompositor && nView!=2 && !strcmp(BurnDrvGetTextA(DRV_NAME), "sf2ce"); }
 const char* Sf2hdLanguageCode() { static const char* const c[7]={"es","en","pt","fr","it","de","ja"}; return c[SfIdioma()]; }
@@ -2376,6 +2460,12 @@ float Sf2hdFollowAnchor(float crop) {
 	return top/crop;
 }
 
+// v30f: lo llama RunFrame en cada cuadro emulado que no se dibuja. Solo lee la RAM.
+void Sf2hdSkippedFrame() {
+	if(nSaltados<SALTOS) for(int k=0;k<2;++k) { const unsigned y=k ? 0xff86c8u : 0xff83c8u; const int v=(int(Ram8(NULL,y))<<8)|Ram8(NULL,y+1);
+		Salto[nSaltados].pie[k]=float(short(v)); Salto[nSaltados].hdr[k]=Ram8(NULL,k ? 0xff8821u : 0xff8521u) ? 40.0f : float(v); }
+	++nSaltados;
+}
 void Sf2hdResetCamera() { camera.valid=false;camera.vel=0;camera.s=24.0f;feet.valid=false; }
 float Sf2hdPresentAnchor(float crop) {
 

@@ -19,6 +19,7 @@ struct SwitchMenuConfig {
 	float musicVol = 1.0f;
 
 	int difficulty = 3;      // 0..7 (3 = Normal)
+	int gameSpeed = 0;       // 0..5 -> 100%, 110%, 120%, 130%, 140%, 150% (v1.0.7)
 	bool freePlay = false;
 };
 
