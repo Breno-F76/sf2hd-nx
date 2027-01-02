@@ -46,6 +46,8 @@ namespace {
 
 static constexpr int S3D_W = 1536;
 static constexpr int S3D_H = 896;
+static constexpr int S3D_FAST_W = 1024;
+static constexpr int S3D_FAST_H = 597;
 static constexpr int S3D_MIR_W = 768;
 static constexpr int S3D_MIR_H = 448;
 static constexpr int S3D_MIR_TW = 1024;
@@ -271,6 +273,7 @@ struct S3dState {
 	GLuint frontFbo = 0, frontTex = 0;
 	GLuint mirFbo = 0, mirTex = 0, mirDepthRb = 0;
 	bool hasFrontPainted = false;
+	int lastRenderW = S3D_W, lastRenderH = S3D_H;
 
 	// Active loaded stage
 	int stage = -1;
@@ -1838,7 +1841,8 @@ static bool DrawPass(const Sf2hdStage3d& d, const sf2hd::stage3d_frame& f,
 
 		g_s3.gl.ActiveTexture(GL_TEXTURE0);
 		g_s3.gl.BindTexture(GL_TEXTURE_2D, g_s3.tex[q.tex]);
-		g_s3.gl.TexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, curMode == 0 ? 4.0f : 1.0f);
+		const bool highQ = (vpW >= S3D_W);
+		g_s3.gl.TexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, (highQ && curMode == 0) ? 4.0f : 1.0f);
 		if (d.sharp > 0.0f && !mir) g_s3.gl.TexParameterf(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, -d.sharp);
 		if (hasMap) {
 			g_s3.gl.ActiveTexture(GL_TEXTURE1);
@@ -1858,7 +1862,8 @@ static bool DrawPass(const Sf2hdStage3d& d, const sf2hd::stage3d_frame& f,
 			DrawEnGroup(d, q, f, cx0, cx, med);
 			drewAny = true;
 		} else if (q.part && g_s3.follow.vao && gi < g_s3.follow.first.size()) {
-			if (f.time != g_s3.follow.time) FollowBend(d, f.time);
+			// Bloco 4 perf: deform Blanka's slow slithering tree snake at 30 Hz (cuts CPU spline cost in half!)
+			if (fabsf(f.time - g_s3.follow.time) >= (1.0f / 30.0f)) FollowBend(d, f.time);
 			const bool shade = (q.part == 3);
 			if (shade) { g_s3.gl.Enable(GL_POLYGON_OFFSET_FILL); g_s3.gl.PolygonOffset(-1.0f, -2.0f); }
 			g_s3.gl.BindVertexArray(g_s3.follow.vao);
@@ -2212,23 +2217,33 @@ bool Sf2hdStage3dDraw(const sf2hd::stage3d_frame& f) {
 	const Sf2hdStage3d& d = Sf2hdStage3dNow(*g_s3.def, f);
 
 	// 1) Optional half-res mirror reflection pass (when lighting = ALTA and stage has reflective water)
+	const bool highQuality = Sf2hdStage3dMirror(); // ALTA (Overclock) = full 1536x896; Padrao (stock) = 1024x597 (2.25x faster fillrate!)
+	const int rw = highQuality ? S3D_W : S3D_FAST_W;
+	const int rh = highQuality ? S3D_H : S3D_FAST_H;
+	g_s3.lastRenderW = rw;
+	g_s3.lastRenderH = rh;
+
 	bool hasMirror = false;
-	if (d.core.water && d.reflect > 0.0f && Sf2hdStage3dMirror()) {
+	if (d.core.water && d.reflect > 0.0f && highQuality) {
 		hasMirror = DrawPass(d, f, g_s3.mirFbo, S3D_MIR_W, S3D_MIR_H, /*mir=*/true, /*front=*/false, false);
 	}
 
 	// 2) Main 3D background pass (below fighters)
-	DrawPass(d, f, g_s3.fbo, S3D_W, S3D_H, /*mir=*/false, /*front=*/false, hasMirror);
+	DrawPass(d, f, g_s3.fbo, rw, rh, /*mir=*/false, /*front=*/false, hasMirror);
 
 	// 3) Optional foreground 3D pass (q.front == true: Zangief fence/winch, Ken chain)
 	bool anyFront = false;
 	for (const auto& q : d.groups) if (q.front) { anyFront = true; break; }
 	if (anyFront) {
-		g_s3.hasFrontPainted = DrawPass(d, f, g_s3.frontFbo, S3D_W, S3D_H, /*mir=*/false, /*front=*/true, false);
+		g_s3.hasFrontPainted = DrawPass(d, f, g_s3.frontFbo, rw, rh, /*mir=*/false, /*front=*/true, false);
 	}
 	return true;
 }
 
 uint32_t Sf2hdStage3dColorTex() { return (uint32_t)g_s3.colorTex; }
+void Sf2hdStage3dRenderSize(int* outW, int* outH) {
+	if (outW) *outW = g_s3.lastRenderW;
+	if (outH) *outH = g_s3.lastRenderH;
+}
 bool Sf2hdStage3dHasFront()     { return g_s3.hasFrontPainted; }
 uint32_t Sf2hdStage3dFrontTex() { return (uint32_t)g_s3.frontTex; }

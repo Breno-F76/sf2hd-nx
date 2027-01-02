@@ -315,11 +315,11 @@ def main():
         print(f"[NACP FAIL]\n{r.stdout}\n{r.stderr}", file=sys.stderr)
         sys.exit(1)
 
-    # Enable 30s Switch Video Capture & Screenshot in NACP
+    # Enable 30s Switch Video Capture & Screenshot in NACP (NacpStruct: 0x3034=screenshot, 0x3035=video_capture)
     nb = bytearray(nacp.read_bytes())
     if len(nb) >= 0x4000:
-        nb[0x303B] = 0
-        nb[0x303C] = 2
+        nb[0x3034] = 0  # Screenshot: Allow
+        nb[0x3035] = 2  # VideoCapture: Automatic (30s capture enabled!)
         nacp.write_bytes(nb)
 
     print(f"[NRO] {nro.name} ...")

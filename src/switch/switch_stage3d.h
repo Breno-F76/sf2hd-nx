@@ -24,6 +24,7 @@ bool Sf2hdStage3dDraw(const sf2hd::stage3d_frame& f);
 
 // Main 1536x896 3D background color texture (top-down row order matching switch_sf2hd_gpu rt0)
 uint32_t Sf2hdStage3dColorTex();
+void Sf2hdStage3dRenderSize(int* outW, int* outH);
 
 // Foreground 1536x896 RGBA8 texture (q.front == true, e.g. Zangief fence/Ken chain), drawn over fighters
 bool Sf2hdStage3dHasFront();

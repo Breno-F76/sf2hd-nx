@@ -1075,10 +1075,16 @@ sf2hd::gpu_why paintListCb(void*, const sf2hd::gpu_list& L) {
 		scissoredClear((L.behind ? GL_COLOR_BUFFER_BIT : 0) | GL_STENCIL_BUFFER_BIT);
 	}
 
-	// 3a.5) v1.0.7 3D Stage rendered into offscreen 1536x896 FBO below fighters
+	// 3a.5) v1.0.7 3D Stage rendered into offscreen FBO below fighters
 	const bool hasStage3d = (L.stage3d != nullptr) && Sf2hdStage3dDraw(*L.stage3d);
 	if (hasStage3d) {
 		g_gpu.curProg = -1;
+		// CRITICAL: Sf2hdStage3dDraw disables GL_BLEND; restore alpha blending for fighters/props!
+		g_gl.Enable(GL_BLEND);
+		g_gl.BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+		g_gl.Disable(GL_DEPTH_TEST);
+		g_gl.Disable(GL_CULL_FACE);
+		g_gl.Disable(GL_SCISSOR_TEST);
 	}
 
 	// 3b) Main + HUD passes
@@ -1093,8 +1099,15 @@ sf2hd::gpu_why paintListCb(void*, const sf2hd::gpu_list& L) {
 		g_gl.ClearColor(cr, cg, cb, ca);
 		scissoredClear(GL_COLOR_BUFFER_BIT);
 		if (hasStage3d && !pass.hud) {
-			const RectI full = { 0, 0, SFPT_VW, SFPT_VH };
-			blitTexRect(Sf2hdStage3dColorTex(), full, canvas);
+			int s3w = SFPT_VW, s3h = SFPT_VH;
+			Sf2hdStage3dRenderSize(&s3w, &s3h);
+			g_gl.BindFramebuffer(GL_READ_FRAMEBUFFER, g_gpu.fboRead);
+			g_gl.FramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, Sf2hdStage3dColorTex(), 0);
+			g_gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, g_gpu.fbo);
+			g_gl.FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, canvas, 0);
+			g_gl.BlitFramebuffer(0, 0, s3w, s3h, 0, 0, SFPT_VW, SFPT_VH, GL_COLOR_BUFFER_BIT,
+			                     (s3w == SFPT_VW && s3h == SFPT_VH) ? GL_NEAREST : GL_LINEAR);
+			g_gl.BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
 			bindTarget(canvas, SFPT_VW, SFPT_VH, lit);
 		}
 

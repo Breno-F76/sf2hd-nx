@@ -621,11 +621,13 @@ void SwitchGL::drawGame(const uint32_t* hdFrame, int hdW, int hdH,
 		m_impl->drawQuadPx(x0, y0, x1, y1, m_w, m_h, maxU, maxV, 1);
 		// v1.0.7 3D Stage foreground elements (q.front == true: Zangief fence/winch, Ken chain) over fighters, under HUD
 		if (Sf2hdStage3dHasFront() && Sf2hdStage3dFrontTex() != 0) {
+			int fw = 1536, fh = 896;
+			Sf2hdStage3dRenderSize(&fw, &fh);
 			gl.ActiveTexture(GL_TEXTURE0);
 			gl.BindTexture(GL_TEXTURE_2D, Sf2hdStage3dFrontTex());
 			gl.Enable(GL_BLEND);
 			gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-			m_impl->drawQuadPx(x0, y0, x1, y1, m_w, m_h, 1.0f, 1.0f, 0);
+			m_impl->drawQuadPx(x0, y0, x1, y1, m_w, m_h, (float)fw / 1536.0f, (float)fh / 896.0f, 0);
 			gl.Disable(GL_BLEND);
 		}
 		gl.Disable(GL_SCISSOR_TEST);
