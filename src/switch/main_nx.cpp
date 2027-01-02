@@ -260,6 +260,20 @@ int main(int argc, char** argv) {
 	// Mirror stdout to sf2hd_switch.log for diagnostics
 	FILE* logf = freopen("sf2hd_switch.log", "w", stdout);
 	if (logf) setvbuf(logf, nullptr, _IOLBF, 4096);
+
+	// Enable 30s Switch gameplay video capture safely (NACP VideoCapture=1 Manual)
+	if (appletGetAppletType() == AppletType_Application) {
+		bool recSup = false;
+		if (R_SUCCEEDED(appletIsGamePlayRecordingSupported(&recSup)) && recSup) {
+			Result rcRec = appletInitializeGamePlayRecording();
+			if (R_SUCCEEDED(rcRec)) {
+				appletSetGamePlayRecordingState(true);
+				printf("[SWITCH] 30s gameplay video recording enabled.\n");
+			} else {
+				printf("[SWITCH] Video recording init skipped (rc=0x%x).\n", rcRec);
+			}
+		}
+	}
 #endif
 
 	// Enable OpenGL 4.5 GPU Store + Hardware Compositor + Dynamic Lighting

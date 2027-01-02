@@ -315,11 +315,14 @@ def main():
         print(f"[NACP FAIL]\n{r.stdout}\n{r.stderr}", file=sys.stderr)
         sys.exit(1)
 
-    # Enable 30s Switch Video Capture & Screenshot in NACP (NacpStruct: 0x3034=screenshot, 0x3035=video_capture)
+    # Enable 30s Switch Video Capture (Manual=1) & Screenshot (Allow=0) in NACP.
+    # NOTE: VideoCapture=2 (Automatic) makes Horizon AM call BoostSystemMemoryResourceSize()
+    # which crashes AM (2128-0007) when npdm system_resource_size is 0. Manual=1 is safe and
+    # activated at runtime via appletInitializeGamePlayRecording() in main_nx.cpp.
     nb = bytearray(nacp.read_bytes())
     if len(nb) >= 0x4000:
         nb[0x3034] = 0  # Screenshot: Allow
-        nb[0x3035] = 2  # VideoCapture: Automatic (30s capture enabled!)
+        nb[0x3035] = 1  # VideoCapture: Manual (Enabled via appletInitializeGamePlayRecording)
         nacp.write_bytes(nb)
 
     print(f"[NRO] {nro.name} ...")
