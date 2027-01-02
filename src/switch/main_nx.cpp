@@ -6,6 +6,8 @@
 #include "switch_sf2hd_light.h"
 #include "switch_globo.h"
 #include "switch_hud_v107.h"
+#include "switch_cine_v107.h"
+#include "switch_stage3d.h"
 #include "switch_ota.h"
 #include "switch_input.h"
 #include "switch_menu.h"
@@ -55,6 +57,7 @@ extern "C" void Sf2hdCoreSubProfTake(double out[4]);
 extern "C" {
 void Sf2MusicSetRuntimeEnabled(int on);
 void Sf2MusicSetRuntimeVolume(float vol);
+void Sf2MusicSetCustomEnabled(int on);
 }
 
 // CPS1 coin byte for menu "Inserir Ficha"
@@ -334,6 +337,9 @@ int main(int argc, char** argv) {
 		Sf2hdGpuInit();
 		Sf2hdGloboInit();
 		Sf2hdHudV107Init();
+		Sf2hdCineV107Init();
+		Sf2hdStage3dInit();
+		Sf2hdStage3dSetEnabled(cfg.stage3d);
 		Sf2hdLoadingFrame(0.08f, L"Carregando ROM arcade (sf2ce.zip)...", L"SF2HD v1.0.7", nullptr);
 
 		romOk = FbneoSwitchInit("roms/sf2ce.zip", 48000);
@@ -351,6 +357,7 @@ int main(int argc, char** argv) {
 		audio.setVolume(cfg.masterVol);
 		Sf2MusicSetRuntimeEnabled(cfg.hdMusic ? 1 : 0);
 		Sf2MusicSetRuntimeVolume(cfg.musicVol);
+		Sf2MusicSetCustomEnabled(cfg.customMusic ? 1 : 0);
 
 		// Primeiro frame aciona InitOnce() (catalogo HD + pre-compilacao completa dos 29 shaders com barra de progresso!)
 		Sf2hdGpuTick();
@@ -394,6 +401,7 @@ int main(int argc, char** argv) {
 		if (romOk && !menu.isOpen()) {
 			Sf2hdGpuTick();
 			Sf2hdGloboTick();
+			Sf2hdStage3dTick();
 		}
 		uint64_t tp1 = nowUs();
 		static double speedAccum = 0.0;
@@ -504,6 +512,9 @@ int main(int argc, char** argv) {
 			prevMenuOpen = menu.isOpen();
 			audio.setPaused(prevMenuOpen || !gameLoaded);
 		}
+		if (gameLoaded && romOk) {
+			Sf2hdConsejoV107DrawImGui(gl.width(), gl.height(), menu.isOpen(), gl.smallFont());
+		}
 		gl.imguiRender();
 		uint64_t tp3 = nowUs();
 
@@ -554,12 +565,14 @@ int main(int argc, char** argv) {
 		if (act.gfxChanged && gameLoaded) {
 			Sf2hdSwitchSetGraphics(cfg.hdActors ? 1 : 0, cfg.hdStage ? 1 : 0, cfg.lightLevel);
 			Sf2hdSwitchSetView(cfg.viewMode);
+			Sf2hdStage3dSetEnabled(cfg.stage3d);
 		}
 		if (act.dipChanged && gameLoaded) FbneoSwitchSetDip(cfg.difficulty, cfg.freePlay);
 		if (act.audioChanged) {
 			audio.setVolume(cfg.masterVol);
 			Sf2MusicSetRuntimeEnabled(cfg.hdMusic ? 1 : 0);
 			Sf2MusicSetRuntimeVolume(cfg.musicVol);
+			Sf2MusicSetCustomEnabled(cfg.customMusic ? 1 : 0);
 		}
 		if (act.startArcade && launchGameIfNeeded()) {
 			Sf2hdModesSetArcade();
@@ -594,6 +607,7 @@ int main(int argc, char** argv) {
 
 	g_loadingGl = nullptr;
 	Sf2hdModesShutdown();
+	Sf2hdStage3dShutdown();
 	Sf2hdGloboShutdown();
 	Sf2hdLitShutdown();
 	Sf2hdGpuShutdown();

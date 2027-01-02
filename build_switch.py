@@ -205,6 +205,8 @@ SOURCES = [
     SW / "switch_sf2hd_light.cpp",
     SW / "switch_globo.cpp",
     SW / "switch_hud_v107.cpp",
+    SW / "switch_cine_v107.cpp",
+    SW / "switch_stage3d.cpp",
     SW / "switch_config.cpp",
     SW / "switch_modes.cpp",
     SW / "switch_menu.cpp",

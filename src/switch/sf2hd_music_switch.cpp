@@ -11,6 +11,7 @@
 #include <vector>
 #include <atomic>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <cmath>
 #include <algorithm>
@@ -19,6 +20,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dirent.h>
+#include <sys/stat.h>
 
 #include "burnint.h"
 #include "z80_intf.h"
@@ -32,6 +35,9 @@ void Sf2MusicSetRuntimeEnabled(int on);
 int  Sf2MusicGetRuntimeEnabled(void);
 void Sf2MusicSetRuntimeVolume(float vol);
 float Sf2MusicGetRuntimeVolume(void);
+void Sf2MusicSetCustomEnabled(int on);
+int  Sf2MusicGetCustomCount(void);
+int  Sf2MusicRescanCustom(void);
 }
 
 namespace {
@@ -44,6 +50,61 @@ const unsigned char *zrom = nullptr, *zram = nullptr;
 bool enabled = false, permitted = true, uncertain = false;
 std::atomic<bool> g_runtime_enabled{true};
 std::atomic<float> g_runtime_volume{1.0f};
+std::atomic<bool> g_custom_music_enabled{false};
+std::mutex g_custom_mutex;
+std::map<int, std::string> g_custom_tracks; // track id -> full path in sdmc:/switch/sf2hd/minha_musica/
+
+std::string customNormKey(const char* name) {
+	std::string s;
+	for (; name && *name; ++name) {
+		char c = *name;
+		if (c == ' ' || c == '-' || c == '_') continue;
+		if (c >= 'A' && c <= 'Z') c = char(c + 32);
+		s.push_back(c);
+	}
+	bool mp3 = false;
+	while (s.size() > 4 && s.compare(s.size() - 4, 4, ".mp3") == 0) {
+		s.resize(s.size() - 4);
+		mp3 = true;
+	}
+	return mp3 ? s : std::string();
+}
+
+int customTrackIdForName(const char* fname) {
+	const std::string k = customNormKey(fname);
+	if (k.empty()) return -1;
+	static const struct { const char* key; int id; } kMap[] = {
+		{ "stageryu", 1 }, { "stagehonda", 2 }, { "stageehonda", 2 }, { "stagee.honda", 2 },
+		{ "stageblanka", 3 }, { "stageken", 4 }, { "stageguile", 5 }, { "stagechunli", 6 },
+		{ "stagezangief", 7 }, { "stagedhalsim", 8 },
+		{ "stageboxer", 9 }, { "stagebalrog", 9 }, { "stageboxeador", 9 },
+		{ "stageclaw", 10 }, { "stagevega", 10 }, { "stagegarra", 10 },
+		{ "stagesagat", 11 },
+		{ "stagedictator", 12 }, { "stagebison", 12 }, { "stagembison", 12 }, { "stagem.bison", 12 }, { "stagedictador", 12 }
+	};
+	for (const auto& e : kMap) if (k == e.key) return e.id;
+	return -1;
+}
+
+int scanCustomMusicFolder() {
+	mkdir("minha_musica", 0755);
+	std::map<int, std::string> found;
+	DIR* d = opendir("minha_musica");
+	if (d) {
+		struct dirent* ent;
+		while ((ent = readdir(d)) != nullptr) {
+			if (!ent->d_name[0] || ent->d_name[0] == '.') continue;
+			int tid = customTrackIdForName(ent->d_name);
+			if (tid > 0 && found.find(tid) == found.end()) {
+				found[tid] = std::string("minha_musica/") + ent->d_name;
+			}
+		}
+		closedir(d);
+	}
+	std::lock_guard<std::mutex> lk(g_custom_mutex);
+	g_custom_tracks = std::move(found);
+	return (int)g_custom_tracks.size();
+}
 
 bool onlineAllowed = false, online = false, resim = false, managedLoad = false, onlineFault = false;
 int commitFrames = 12, nextFrame = 0, activeFrame = -1, frontier = -1, committed = -1;
@@ -310,9 +371,18 @@ void decodeWorker() {
 			d.emptyEnds = 0;
 			if (d.track) {
 				std::string file = root + d.track->file;
+				bool isCustom = false;
+				if (g_custom_music_enabled.load(std::memory_order_relaxed)) {
+					std::lock_guard<std::mutex> lk(g_custom_mutex);
+					auto it = g_custom_tracks.find(d.track->id);
+					if (it != g_custom_tracks.end()) {
+						file = it->second;
+						isCustom = true;
+					}
+				}
 				std::ifstream side((file + ".loop.txt").c_str());
 				bool valid = true;
-				if (side.is_open() && (!(side >> d.loopStart) || !std::isfinite(d.loopStart) || d.loopStart < 0))
+				if (!isCustom && side.is_open() && (!(side >> d.loopStart) || !std::isfinite(d.loopStart) || d.loopStart < 0))
 					valid = false;
 				if (valid && readWhole(file, d.fileBytes)) {
 					if (drmp3_init_memory(&d.mp3, d.fileBytes.data(), d.fileBytes.size(), nullptr)) {
@@ -392,6 +462,15 @@ void Sf2MusicSetRuntimeVolume(float vol) {
 float Sf2MusicGetRuntimeVolume(void) {
 	return g_runtime_volume.load(std::memory_order_relaxed);
 }
+void Sf2MusicSetCustomEnabled(int on) {
+	g_custom_music_enabled.store(on != 0, std::memory_order_relaxed);
+	if (on) scanCustomMusicFolder();
+}
+int Sf2MusicGetCustomCount(void) {
+	std::lock_guard<std::mutex> lk(g_custom_mutex);
+	return (int)g_custom_tracks.size();
+}
+int Sf2MusicRescanCustom(void) { return scanCustomMusicFolder(); }
 }
 
 void Sf2MusicInit(const unsigned char* rom, int len, const unsigned char* ram, const char* driver) {
@@ -753,6 +832,8 @@ void Sf2MusicMix(short* pcm, int samples) {
 			pcm[i] = (short)std::max(-32768.0f, std::min(32767.0f, softLimitAudio(s) * 32767.0f));
 		}
 	}
+	extern void Sf2hdRainSoundMixImpl(short* pcm, int samples);
+	Sf2hdRainSoundMixImpl(pcm, samples);
 }
 
 void Sf2MusicConfigure(int net, int runahead) {
@@ -767,6 +848,215 @@ void Sf2MusicNetLoadBegin(const void*) {}
 void Sf2MusicNetLoadEnd() { managedLoad = false; }
 void Sf2MusicNetFree(const void*) {}
 
-// v1.0.7 3D stage ambient rain / sign sound hooks (Wave 2 OpenGL 3D stages)
-void Sf2hdRainSoundFrame(bool, float) {}
-void Sf2hdSignSound(int, float) {}
+// ============================================================================
+// SF2HD v1.0.7 — 3D Stage Ambient Rain + Thunder + Breakable Sign Sound
+// Port of sf2hd_rain_sound.h using dr_mp3 + Sf2hdResolvePath + OKI MSM6295 ADPCM
+// ============================================================================
+extern UINT8* CpsAd;
+extern UINT32 nCpsAdLen;
+
+namespace {
+struct Sf2hdRainPcm {
+	std::vector<short> loop;
+	std::vector<short> roll[4];
+	double loopVolume = 1.0;
+	double rollVolume[4] = { 1.0, 1.0, 1.0, 1.0 };
+	int rolls = 0;
+	int rate = 0;
+};
+std::mutex g_rainSoundMutex;
+std::shared_ptr<const Sf2hdRainPcm> g_rainSoundNew;
+std::atomic<bool> g_rainSoundFresh{false};
+
+struct RainPlaybackState {
+	std::shared_ptr<const Sf2hdRainPcm> data;
+	bool on = false;
+	int alive = 0;
+	int last = -1;
+	int roll = -1;
+	float t = 0.0f;
+	double gain = 0.0;
+	size_t at = 0;
+	size_t rollAt = 0;
+} g_rainPlay;
+
+struct SignPlaybackState {
+	std::vector<short> pcm;
+	int id = -1;
+	double at = 0.0;
+	double volume = 0.0;
+	bool on = false;
+} g_signPlay;
+
+bool DecodeMp3ToStereoRate(const std::string& relPath, int targetHz, std::vector<short>& out) {
+	out.clear();
+	if (relPath.empty() || targetHz <= 0) return false;
+	std::string resolved = Sf2hdResolvePath(relPath);
+	drmp3 mp3;
+	if (!drmp3_init_file(&mp3, resolved.c_str(), nullptr)) return false;
+	const uint32_t srcRate = mp3.sampleRate;
+	const uint32_t srcCh   = mp3.channels;
+	if (srcRate == 0 || srcCh == 0) { drmp3_uninit(&mp3); return false; }
+
+	std::vector<int16_t> raw;
+	int16_t chunk[4096];
+	const size_t maxSrcFrames = (size_t)srcRate * 120u;
+	size_t totalFrames = 0;
+	while (totalFrames < maxSrcFrames) {
+		drmp3_uint64 got = drmp3_read_pcm_frames_s16(&mp3, 4096u / srcCh, chunk);
+		if (got == 0) break;
+		raw.insert(raw.end(), chunk, chunk + (size_t)got * srcCh);
+		totalFrames += (size_t)got;
+	}
+	drmp3_uninit(&mp3);
+	if (totalFrames < 2) return false;
+
+	const double ratio = (double)srcRate / (double)targetHz;
+	const size_t dstFrames = (size_t)((double)totalFrames / ratio);
+	out.resize(dstFrames * 2u);
+	for (size_t i = 0; i < dstFrames; ++i) {
+		double srcPos = (double)i * ratio;
+		size_t idx = (size_t)srcPos;
+		if (idx + 1 >= totalFrames) idx = totalFrames - 2;
+		double frac = srcPos - (double)idx;
+		for (int c = 0; c < 2; ++c) {
+			const uint32_t sc = (srcCh == 1) ? 0u : (uint32_t)c;
+			double s0 = (double)raw[idx * srcCh + sc];
+			double s1 = (double)raw[(idx + 1) * srcCh + sc];
+			double v = s0 + (s1 - s0) * frac;
+			out[i * 2u + (size_t)c] = (short)std::max(-32768.0, std::min(32767.0, v));
+		}
+	}
+	return !out.empty();
+}
+} // namespace
+
+float Sf2hdRainFlashAt(int n) {
+	return (float)n * 14.0f + 4.5f + sinf((float)n * 2.4f + 0.7f);
+}
+
+void Sf2hdRainSoundLoad(const std::string& loop, double seconds, double volume_,
+                        const std::string* rolls, const float* volumes, int n) {
+	const int hz = rate > 0 ? rate : 48000;
+	std::string key = std::to_string(hz) + "|" + loop + "|" + std::to_string(seconds) + "|" + std::to_string(volume_);
+	for (int k = 0; k < n && k < 4; ++k) key += "|" + rolls[k] + std::to_string(volumes[k]);
+	static std::string hadKey;
+	{
+		std::lock_guard<std::mutex> l(g_rainSoundMutex);
+		if (key == hadKey && g_rainSoundNew) return;
+		hadKey = key;
+	}
+	auto d = std::make_shared<Sf2hdRainPcm>();
+	d->rate = hz;
+	d->loopVolume = volume_;
+	std::vector<short> all;
+	const size_t want = (size_t)(seconds * (double)hz + 0.5) * 2u;
+	if (DecodeMp3ToStereoRate(loop, hz, all) && all.size() >= want + 2u) {
+		const size_t from = ((all.size() - want) / 4u) * 2u;
+		d->loop.assign(all.begin() + from, all.begin() + from + want);
+	}
+	for (int k = 0; k < n && k < 4; ++k) {
+		d->rollVolume[k] = volumes[k];
+		DecodeMp3ToStereoRate(rolls[k], hz, d->roll[k]);
+		d->rolls = k + 1;
+	}
+	std::lock_guard<std::mutex> l(g_rainSoundMutex);
+	g_rainSoundNew = d;
+	g_rainSoundFresh.store(true, std::memory_order_release);
+}
+
+void Sf2hdRainSoundFrame(bool rain, float t) {
+	auto& s = g_rainPlay;
+	const int hz = rate > 0 ? rate : 48000;
+	s.on = rain;
+	s.alive = hz * 35 / 100;
+	if (!rain) return;
+	if (t < s.t - 3.0f) s.last = -1;
+	s.t = t;
+	const int n = t > 0.0f ? int(t / 14.0f) : 0;
+	if (n == s.last || n % 4 == 2 || !s.data || !s.data->rolls) return;
+	const float due = Sf2hdRainFlashAt(n) + 0.25f + 0.6f * (0.5f + 0.5f * sinf((float)n * 1.9f));
+	if (t < due || t > due + 0.5f) return;
+	s.last = n;
+	s.roll = n % s.data->rolls;
+	s.rollAt = 0;
+}
+
+void Sf2hdSignSound(int sample, float volume) {
+	auto& s = g_signPlay;
+	if (!CpsAd || nCpsAdLen < 0x400 || sample < 1 || sample > 127) return;
+	if (s.id != sample) {
+		static const signed char walk[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
+		const UINT8* h = CpsAd + sample * 8;
+		const unsigned a = ((unsigned)h[0] << 16 | (unsigned)h[1] << 8 | (unsigned)h[2]) & 0x3ffffu;
+		const unsigned z = ((unsigned)h[3] << 16 | (unsigned)h[4] << 8 | (unsigned)h[5]) & 0x3ffffu;
+		s.pcm.clear();
+		s.id = sample;
+		int v = -2, k = 0;
+		for (unsigned i = a; i <= z && i < nCpsAdLen; ++i) {
+			for (int e = 4; e >= 0; e -= 4) {
+				const int nib = (CpsAd[i] >> e) & 15;
+				const int step = int(16.0 * pow(1.1, k));
+				int q = step / 8;
+				if (nib & 1) q += step / 4;
+				if (nib & 2) q += step / 2;
+				if (nib & 4) q += step;
+				v = std::max(-2048, std::min(2047, v + ((nib & 8) ? -q : q)));
+				k = std::max(0, std::min(48, k + walk[nib & 7]));
+				s.pcm.push_back((short)v);
+			}
+		}
+	}
+	s.at = 0.0;
+	s.volume = (double)volume * 4.8;
+	s.on = !s.pcm.empty();
+}
+
+void Sf2hdRainSoundMixImpl(short* pcm, int samples) {
+	const int hz = rate > 0 ? rate : 48000;
+	// 1) Breakable sign ADPCM sound
+	if (g_signPlay.on) {
+		auto& s = g_signPlay;
+		const double step = 7576.0 / (double)hz;
+		for (int i = 0; i < samples; ++i, s.at += step) {
+			const size_t k = (size_t)s.at;
+			if (k + 1 >= s.pcm.size()) { s.on = false; break; }
+			const double u = s.at - (double)k;
+			const double v = ((double)s.pcm[k] * (1.0 - u) + (double)s.pcm[k + 1] * u) * s.volume;
+			for (int c = 0; c < 2; ++c) {
+				pcm[2 * i + c] = (short)std::max(-32768, std::min(32767, (int)pcm[2 * i + c] + (int)v));
+			}
+		}
+	}
+	// 2) Rain loop + thunder roll
+	auto& s = g_rainPlay;
+	if (s.alive > 0) s.alive -= samples;
+	else s.on = false;
+	if (g_rainSoundFresh.load(std::memory_order_acquire)) {
+		std::lock_guard<std::mutex> l(g_rainSoundMutex);
+		s.data = g_rainSoundNew;
+		s.at = 0; s.roll = -1; s.gain = 0.0;
+		g_rainSoundFresh.store(false, std::memory_order_release);
+	}
+	const auto* d = s.data.get();
+	if (!d || d->rate != hz || (!s.on && s.gain <= 0.0)) return;
+	const double step = 1.0 / (0.5 * (double)hz);
+	const auto* r = (s.roll >= 0 && s.roll < 4) ? &d->roll[s.roll] : nullptr;
+	for (int i = 0; i < samples; ++i) {
+		s.gain = std::max(0.0, std::min(1.0, s.gain + (s.on ? step : -step)));
+		if (s.gain <= 0.0) { if (!s.on) break; continue; }
+		for (int c = 0; c < 2; ++c) {
+			double v = 0.0;
+			if (!d->loop.empty()) v += (double)d->loop[s.at + (size_t)c] * d->loopVolume;
+			if (r && s.rollAt + 1 < r->size()) v += (double)(*r)[s.rollAt + (size_t)c] * d->rollVolume[s.roll];
+			const int q = (int)pcm[2 * i + c] + (int)(v * s.gain);
+			pcm[2 * i + c] = (short)std::max(-32768, std::min(32767, q));
+		}
+		if (!d->loop.empty()) s.at = (s.at + 2u) % d->loop.size();
+		if (r) {
+			s.rollAt += 2u;
+			if (s.rollAt + 1 >= r->size()) { r = nullptr; s.roll = -1; }
+		}
+	}
+	if (!s.on && s.gain <= 0.0) { s.roll = -1; s.last = -1; s.at = 0; s.t = 0.0f; }
+}

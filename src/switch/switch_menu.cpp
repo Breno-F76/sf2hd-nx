@@ -12,6 +12,11 @@
 #include <switch.h>
 #endif
 
+extern "C" {
+int Sf2MusicGetCustomCount(void);
+int Sf2MusicRescanCustom(void);
+}
+
 void SwitchMenu::init(SwitchMenuConfig& cfg, SwitchInput& input) {
 	(void)cfg;
 	(void)input;
@@ -301,11 +306,11 @@ SwitchMenuActions SwitchMenu::draw(SwitchMenuConfig& cfg, SwitchInput& input,
 		};
 		if (ImGui::Combo("Perfil Rápido", &cfg.gfxPreset, kPresets, 3)) {
 			if (cfg.gfxPreset == 0) {
-				cfg.lightLevel = 1; cfg.hdActors = true; cfg.hdStage = true; cfg.bilinear = true; cfg.vsync = true;
+				cfg.lightLevel = 1; cfg.hdActors = true; cfg.hdStage = true; cfg.stage3d = true; cfg.bilinear = true; cfg.vsync = true;
 			} else if (cfg.gfxPreset == 1) {
-				cfg.lightLevel = 2; cfg.hdActors = true; cfg.hdStage = true; cfg.bilinear = true; cfg.vsync = true;
+				cfg.lightLevel = 2; cfg.hdActors = true; cfg.hdStage = true; cfg.stage3d = true; cfg.bilinear = true; cfg.vsync = true;
 			} else {
-				cfg.lightLevel = 0; cfg.hdActors = true; cfg.hdStage = true; cfg.bilinear = true; cfg.vsync = true;
+				cfg.lightLevel = 0; cfg.hdActors = true; cfg.hdStage = true; cfg.stage3d = false; cfg.bilinear = true; cfg.vsync = true;
 			}
 			act.gfxChanged = true; act.configChanged = true;
 		}
@@ -336,6 +341,8 @@ SwitchMenuActions SwitchMenu::draw(SwitchMenuConfig& cfg, SwitchInput& input,
 		if (ImGui::Checkbox("Lutadores em HD", &cfg.hdActors))       { act.gfxChanged = true; act.configChanged = true; }
 		ImGui::SameLine(0.0f, 24.0f);
 		if (ImGui::Checkbox("Cenários em HD", &cfg.hdStage))         { act.gfxChanged = true; act.configChanged = true; }
+		ImGui::SameLine(0.0f, 24.0f);
+		if (ImGui::Checkbox("Cenários em 3D (v1.0.7)", &cfg.stage3d)) { act.gfxChanged = true; act.configChanged = true; }
 		if (ImGui::Checkbox("Filtro Bilinear Suave", &cfg.bilinear)) { act.configChanged = true; }
 		ImGui::SameLine(0.0f, 24.0f);
 		if (ImGui::Checkbox("V-Sync (60 Hz)", &cfg.vsync))           { act.configChanged = true; }
@@ -358,6 +365,19 @@ SwitchMenuActions SwitchMenu::draw(SwitchMenuConfig& cfg, SwitchInput& input,
 		}
 		if (smallFont) ImGui::PushFont(smallFont);
 		ImGui::TextDisabled("Desmarque para ouvir a trilha original do arcade (YM2151 + OKI MSM6295).");
+		if (smallFont) ImGui::PopFont();
+
+		ImGui::Spacing();
+		if (ImGui::Checkbox("Música Própria por Cenário (sdmc:/switch/sf2hd/minha_musica/)", &cfg.customMusic)) {
+			act.audioChanged = true; act.configChanged = true;
+		}
+		ImGui::SameLine(0.0f, 12.0f);
+		if (ImGui::Button("Reescanear Pasta")) {
+			Sf2MusicRescanCustom();
+		}
+		if (smallFont) ImGui::PushFont(smallFont);
+		ImGui::TextDisabled("Faixas encontradas: %d/12 (ex: Stage-Ryu.mp3, Stage-Ken.mp3, Stage-Chun-Li.mp3...)",
+			Sf2MusicGetCustomCount());
 		if (smallFont) ImGui::PopFont();
 
 		ImGui::Spacing();

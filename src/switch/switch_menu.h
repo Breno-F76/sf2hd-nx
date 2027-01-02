@@ -10,11 +10,13 @@ struct SwitchMenuConfig {
 	int lightLevel = 1;      // 0 = Desligada, 1 = Media (sem reflexos, 60 FPS stock), 2 = Alta (luz + reflexos)
 	bool hdActors = true;    // Lutadores em HD
 	bool hdStage = true;     // Cenarios em HD
+	bool stage3d = true;     // Cenarios em 3D (v1.0.7 OpenGL 4.5)
 	bool bilinear = true;
 	bool vsync = true;
 	bool showFps = false;    // Desligado por padrao no release (ativavel em Graficos)
 
 	bool hdMusic = true;     // true = Nova HD (MP3), false = Arcade Original
+	bool customMusic = false; // v1.0.7: Musica Propria em sdmc:/switch/sf2hd/minha_musica/
 	float masterVol = 1.0f;
 	float musicVol = 1.0f;
 

@@ -1564,10 +1564,35 @@ void Sf2hdLitOutputSize(int* outW, int* outH) {
 	if (outH) *outH = g_lit.lastOutH;
 }
 
+extern const Sf2hdGpuLight* Sf2hdGetFx();
+
 uint32_t Sf2hdLitPresent(const uint32_t* cpuFrame, int w, int h, bool paused) {
 	if (!g_lit.ready || w != 1536 || h != 896) { g_lit.lastMs = 0.0; g_lit.lastOutTex = 0; return 0; }
 	const Sf2hdGpuLight* g = Sf2hdGetLight();
-	if (!g || !g->valid) { g_lit.lastMs = 0.0; g_lit.lastOutTex = 0; return 0; }
+	if (!g || !g->valid) {
+		// Bloco 3: v1.0.7 2D-mode particles (efectos-2d/) even when Dynamic Lighting is OFF (Battery mode)
+		const Sf2hdGpuLight* fx = Sf2hdGetFx();
+		if (!fx || !g_lit.fxOk || (fx->fx_n <= 0 && fx->fx_ndips <= 0)) {
+			g_lit.lastMs = 0.0; g_lit.lastOutTex = 0; return 0;
+		}
+		if (paused && g_lit.lastOutTex) { g_lit.lastMs = 0.0; return g_lit.lastOutTex; }
+		const uint64_t t0 = litNowUs();
+		const bool onGpu = Sf2hdFrameOnGpu() && Sf2hdGpuGetRt0();
+		GLuint baseTex = onGpu ? Sf2hdGpuGetRt0() : g_lit.cpuFg;
+		if (!onGpu) uploadCpuFallback(g_lit.cpuFg, cpuFrame, 1536, 896);
+		gl_.Disable(GL_BLEND); gl_.Disable(GL_SCISSOR_TEST); gl_.Disable(GL_DEPTH_TEST); gl_.Disable(GL_CULL_FACE);
+		runFxPass(baseTex, fx, 0, 0, 0, 1.0f, 1.0f, 0.0f, 0.0f);
+		const bool halfRes = (Sf2hdLightReflections() == 0 && g_lit.fxCompHalf.prog);
+		g_lit.lastOutW = halfRes ? 1280 : 1536;
+		g_lit.lastOutH = halfRes ? 720  : 896;
+		gl_.BindFramebuffer(GL_FRAMEBUFFER, 0); gl_.BindVertexArray(0); gl_.UseProgram(0);
+		gl_.Disable(GL_SCISSOR_TEST); gl_.Disable(GL_BLEND);
+		for (int i = 0; i < 16; ++i) gl_.BindSampler((GLuint)i, 0);
+		gl_.ActiveTexture(GL_TEXTURE0);
+		g_lit.lastOutTex = g_lit.fxOut;
+		g_lit.lastMs = (double)(litNowUs() - t0) / 1000.0;
+		return g_lit.fxOut;
+	}
 	if (paused && g_lit.lastOutTex) { g_lit.lastMs = 0.0; return g_lit.lastOutTex; }
 
 	const uint64_t t0 = litNowUs();

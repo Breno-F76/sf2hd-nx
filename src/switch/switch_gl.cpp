@@ -4,6 +4,8 @@
 #include "switch_sf2hd_light.h"
 #include "switch_globo.h"
 #include "switch_hud_v107.h"
+#include "switch_cine_v107.h"
+#include "switch_stage3d.h"
 #include "switch_vfs.h"
 #include "sf2hd_globo.h"
 
@@ -31,6 +33,7 @@ extern "C" {
 
 // SF2HD view/camera exports from sf2hd_fbneo.cpp
 extern int  Sf2hdWideView();
+extern unsigned Sf2hdTituloFondo();
 extern void Sf2hdZoomGeometry(float* zoom, float* anchor, float* phase);
 extern float Sf2hdPresentAnchor(float crop);
 extern void Sf2hdReportPresented(int uploaded);
@@ -453,6 +456,7 @@ void SwitchGL::resize(int width, int height) {
 void SwitchGL::shutdown() {
 	if (!m_impl) return;
 	Sf2hdHudV107Shutdown();
+	Sf2hdCineV107Shutdown();
 	if (m_impl->imguiReady) {
 		ImGui_ImplOpenGL3_Shutdown();
 		ImGui::DestroyContext();
@@ -607,8 +611,23 @@ void SwitchGL::drawGame(const uint32_t* hdFrame, int hdW, int hdH,
 			gl.Scissor(cl, m_h - cb, std::max(0, cr - cl), std::max(0, cb - ct));
 		}
 
+		// v1.0.7 Title Screen 16:9 matched blue backdrop fill (sf2hd_ancha.h)
+		if (const unsigned tf = Sf2hdTituloFondo()) {
+			gl.ClearColor(((tf >> 16) & 0xFF) / 255.0f, ((tf >> 8) & 0xFF) / 255.0f, (tf & 0xFF) / 255.0f, 1.0f);
+			gl.Clear(GL_COLOR_BUFFER_BIT);
+		}
+
 		gl.Disable(GL_BLEND);
 		m_impl->drawQuadPx(x0, y0, x1, y1, m_w, m_h, maxU, maxV, 1);
+		// v1.0.7 3D Stage foreground elements (q.front == true: Zangief fence/winch, Ken chain) over fighters, under HUD
+		if (Sf2hdStage3dHasFront() && Sf2hdStage3dFrontTex() != 0) {
+			gl.ActiveTexture(GL_TEXTURE0);
+			gl.BindTexture(GL_TEXTURE_2D, Sf2hdStage3dFrontTex());
+			gl.Enable(GL_BLEND);
+			gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+			m_impl->drawQuadPx(x0, y0, x1, y1, m_w, m_h, 1.0f, 1.0f, 0);
+			gl.Disable(GL_BLEND);
+		}
 		gl.Disable(GL_SCISSOR_TEST);
 		if (gpuPresentTex) {
 			// Restore NEAREST so GPU compositor/lighting sampling stays point-exact
@@ -660,6 +679,9 @@ void SwitchGL::drawGame(const uint32_t* hdFrame, int hdW, int hdH,
 
 		// v1.0.7 HD Scoreboard + Fighter Portraits + Plated Combo Counter + ROUND/FIGHT banners
 		Sf2hdHudV107Draw(bx0, by0, bx1, by1, vL, vT, vR, vB, m_w, m_h);
+
+		// v1.0.7 Fullscreen 16:9/4:3 Cinematics: VS "Miradas", Defeat Quote, 48-Bulb Continue & Game Over
+		Sf2hdCineV107Draw(m_w, m_h);
 	} else if (nativeFrame && natW > 0 && natH > 0) {
 		Sf2hdReportPresented(0);
 		gl.ActiveTexture(GL_TEXTURE0);

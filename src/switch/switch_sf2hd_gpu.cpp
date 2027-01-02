@@ -1,6 +1,7 @@
 // Nintendo Switch OpenGL 4.5 Core GPU Texture Store & Hardware Compositor for SF2HD v1.0.5.
 // Direct port of Alex Cruz's sf2hd_store_gpu.h + sf2hd_paint_gpu.h to OpenGL 3.3+ Core (switch-mesa).
 #include "switch_sf2hd_gpu.h"
+#include "switch_stage3d.h"
 #include "core/sf2hd_gpu_list.h"
 
 #ifdef __SWITCH__
@@ -1074,6 +1075,12 @@ sf2hd::gpu_why paintListCb(void*, const sf2hd::gpu_list& L) {
 		scissoredClear((L.behind ? GL_COLOR_BUFFER_BIT : 0) | GL_STENCIL_BUFFER_BIT);
 	}
 
+	// 3a.5) v1.0.7 3D Stage rendered into offscreen 1536x896 FBO below fighters
+	const bool hasStage3d = (L.stage3d != nullptr) && Sf2hdStage3dDraw(*L.stage3d);
+	if (hasStage3d) {
+		g_gpu.curProg = -1;
+	}
+
 	// 3b) Main + HUD passes
 	for (int i = 0; i < L.passes; ++i) {
 		const cmd_pass& pass = L.pass[i];
@@ -1085,6 +1092,11 @@ sf2hd::gpu_why paintListCb(void*, const sf2hd::gpu_list& L) {
 		const float cb = ((pass.clear      ) & 0xFF) / 255.0f;
 		g_gl.ClearColor(cr, cg, cb, ca);
 		scissoredClear(GL_COLOR_BUFFER_BIT);
+		if (hasStage3d && !pass.hud) {
+			const RectI full = { 0, 0, SFPT_VW, SFPT_VH };
+			blitTexRect(Sf2hdStage3dColorTex(), full, canvas);
+			bindTarget(canvas, SFPT_VW, SFPT_VH, lit);
+		}
 
 		const size_t end = (size_t)pass.first + pass.count;
 		const size_t none = ~size_t(0);
@@ -1166,8 +1178,18 @@ sf2hd::gpu_why paintListCb(void*, const sf2hd::gpu_list& L) {
 		if (!pass.aux) continue;
 		const bool fastAux = (Sf2hdLightReflections() == 0);
 		bindTarget(g_gpu.aux, SFPT_VW, SFPT_VH, !fastAux);
-		g_gl.ClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-		scissoredClear(GL_COLOR_BUFFER_BIT);
+		const float aa = ((pass.aux_clear >> 24) & 0xFF) / 255.0f;
+		const float ar = ((pass.aux_clear >> 16) & 0xFF) / 255.0f;
+		const float ag = ((pass.aux_clear >>  8) & 0xFF) / 255.0f;
+		const float ab = ((pass.aux_clear      ) & 0xFF) / 255.0f;
+		g_gl.ClearColor(ar, ag, ab, aa);
+		if (!fastAux && pass.aux_clear) {
+			g_gl.ClearStencil(1);
+			g_gl.StencilMask(0xFF);
+			scissoredClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+		} else {
+			scissoredClear(GL_COLOR_BUFFER_BIT);
+		}
 		g_gl.Disable(GL_BLEND);
 		if (fastAux) g_gl.Disable(GL_STENCIL_TEST);
 		else         g_gl.Enable(GL_STENCIL_TEST);

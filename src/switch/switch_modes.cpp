@@ -631,11 +631,15 @@ void Sf2hdModesToast(const char* msg) {
 	g_toastFrames = 150;
 }
 
+// v1.0.7 Direct Arcade Launch (sf2hd_arranque.h): auto-inserts coin & presses 1P Start on boot
+static int g_arcadeDirectTicks = 0;
+
 void Sf2hdModesSetArcade() {
 	closeLuaHost();
 	g_vs.phase = VersusState::OFF;
 	g_vs.stageModalOpen = false;
 	g_mode = Sf2GameMode::Arcade;
+	g_arcadeDirectTicks = 240; // Auto-skip attract mode straight into Character Select
 	Sf2hdModesToast("Modo Arcade ativado");
 }
 
@@ -778,6 +782,20 @@ void Sf2hdModesShutdown() {
 // =========================================================================
 bool Sf2hdModesBeforeFrame(const SwitchInputState& inp) {
 	if (g_toastFrames > 0) --g_toastFrames;
+	// v1.0.7 Arranque Direto (sf2hd_arranque.h): skip attract mode straight into Character Select
+	if (g_mode == Sf2GameMode::Arcade && g_arcadeDirectTicks > 0 && CpsRamFF) {
+		--g_arcadeDirectTicks;
+		auto r8 = [](unsigned a) -> unsigned { return CpsRamFF[(a & 0xffffu) ^ 1u]; };
+		auto r16 = [&](unsigned a) -> unsigned { return (r8(a) << 8) | r8(a + 1u); };
+		const unsigned g = r16(0xff8000u);
+		if (g == 2u) {
+			g_arcadeDirectTicks = 0; // Already entered game/select!
+		} else if (g_arcadeDirectTicks == 190 || g_arcadeDirectTicks == 189 || g_arcadeDirectTicks == 188) {
+			CpsInp018[0] = 1; // Coin 1P
+		} else if (g_arcadeDirectTicks == 175 || g_arcadeDirectTicks == 174 || g_arcadeDirectTicks == 173) {
+			CpsInp018[4] = 1; // Start 1P
+		}
+	}
 
 	// --- Training Mode (Lua 5.1) ---
 	if (g_mode == Sf2GameMode::Training && g_lua.L) {

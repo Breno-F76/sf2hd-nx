@@ -34,10 +34,12 @@ bool SwitchConfigLoad(SwitchMenuConfig& cfg, SwitchInput& input, const char* pat
 		else if (strcmp(k, "light_level") == 0)     cfg.lightLevel    = std::clamp(atoi(v), 0, 2);
 		else if (strcmp(k, "hd_actors") == 0)   cfg.hdActors   = atoi(v) != 0;
 		else if (strcmp(k, "hd_stage") == 0)    cfg.hdStage    = atoi(v) != 0;
+		else if (strcmp(k, "stage_3d") == 0)    cfg.stage3d    = atoi(v) != 0;
 		else if (strcmp(k, "bilinear") == 0)    cfg.bilinear   = atoi(v) != 0;
 		else if (strcmp(k, "vsync") == 0)       cfg.vsync      = atoi(v) != 0;
 		else if (strcmp(k, "show_fps") == 0)    cfg.showFps    = atoi(v) != 0;
 		else if (strcmp(k, "hd_music") == 0)    cfg.hdMusic    = atoi(v) != 0;
+		else if (strcmp(k, "custom_music") == 0) cfg.customMusic = atoi(v) != 0;
 		else if (strcmp(k, "master_vol") == 0)  cfg.masterVol  = std::clamp((float)atof(v), 0.0f, 1.5f);
 		else if (strcmp(k, "music_vol") == 0)   cfg.musicVol   = std::clamp((float)atof(v), 0.0f, 1.5f);
 		else if (strcmp(k, "difficulty") == 0)  cfg.difficulty = std::clamp(atoi(v), 0, 7);
@@ -88,10 +90,12 @@ bool SwitchConfigSave(const SwitchMenuConfig& cfg, const SwitchInput& input, con
 	fprintf(f, "light_level=%d\n",     cfg.lightLevel);
 	fprintf(f, "hd_actors=%d\n",   cfg.hdActors ? 1 : 0);
 	fprintf(f, "hd_stage=%d\n",    cfg.hdStage ? 1 : 0);
+	fprintf(f, "stage_3d=%d\n",    cfg.stage3d ? 1 : 0);
 	fprintf(f, "bilinear=%d\n",    cfg.bilinear ? 1 : 0);
 	fprintf(f, "vsync=%d\n",       cfg.vsync ? 1 : 0);
 	fprintf(f, "show_fps=%d\n",    cfg.showFps ? 1 : 0);
 	fprintf(f, "hd_music=%d\n",    cfg.hdMusic ? 1 : 0);
+	fprintf(f, "custom_music=%d\n", cfg.customMusic ? 1 : 0);
 	fprintf(f, "master_vol=%.3f\n", cfg.masterVol);
 	fprintf(f, "music_vol=%.3f\n",  cfg.musicVol);
 	fprintf(f, "difficulty=%d\n",  cfg.difficulty);
